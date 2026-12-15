@@ -1,4 +1,4 @@
-# From V0.1 to V0.11
+# From V0.1 to V0.12
 
 Read this file beside the code. Each version answers one question that the previous
 version cannot answer.
@@ -197,3 +197,38 @@ Limits: no streaming or global RPM/concurrency limiter, and local usage cannot
 account for a charged request whose response was lost. Local interleaved
 call/result history has no original batch marker; replay preserves causal order
 instead of guessing which calls came from the same model turn.
+
+## V0.12: can context and corrections remain inspectable under pressure?
+
+`ContextManager` now uses a payload-aware approximation rather than only a
+message's display content. It counts supplied tool-call names, IDs and JSON
+arguments, serialized `ToolResult.to_observation()` values, supplied tool-schema
+JSON, and a fixed per-message allowance. System/developer units and complete
+units at or after the latest user message are mandatory. Required instructions,
+the current user text, and executed call arguments are not rewritten; mandatory
+tool observations may be shortened, and an otherwise unfit context fails with
+`ContextBudgetError`. Caller-injected instructions, adapter/provider framing,
+and provider tokenization remain outside the estimate, so it is not a hard cap
+on billed tokens.
+
+`AGENT_CONTEXT_STRATEGY` selects `recent` (default) or `evidence`. Evidence
+mode deterministically ranks older supported units against the query and
+restores selected units to source order. An oversized successful structured
+tool observation can be represented by complete query-ranked records, each
+with an RFC 6901 JSON Pointer into the original data; its call stays unchanged.
+`ContextSelection.source_indices` is relative to the exact input of one
+`build()` call, not a durable archive identifier.
+
+Long-term memory now has versioned correction history. `revise` creates a linked successor, applies it at an inclusive `effective_at`, and amends the predecessor's expiry at that instant. Linked versions remain available for audit only while retained, and records can be deleted or evicted. Expiry is
+exclusive, timestamps are offset-aware, and a successor inherits the
+predecessor's prior expiry, preventing resurrection. See [the revision
+contract](MEMORY_REVISIONS.md).
+
+`examples/build_research_evals.py` creates original synthetic tasks and a
+separate oracle; `examples/run_research.py` executes a finite manifest with a
+resumable checkpoint; and `examples/score_research_evals.py` verifies frozen
+artifact hashes and summarizes strict first-attempt, case-clustered results.
+The runner's local budget and the gateway's authoritative quota are distinct.
+This layer is inspired engineering, not a reproduction of a published
+benchmark; see [the V0.12 research notes](RESEARCH_V012.md) for citations,
+commands, accounting, and pending runs.

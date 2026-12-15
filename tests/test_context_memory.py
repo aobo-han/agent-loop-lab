@@ -46,13 +46,16 @@ class ContextManagerTests(unittest.TestCase):
         )
         messages = [
             Message("user", "x" * 60),
+            Message("assistant", "old answer"),
+            Message("user", "calculate"),
             Message("assistant", "tool", tool_call=call, call_id="call_1"),
             Message("tool", "2", "calculator", call_id="call_1"),
         ]
 
         selection = manager.build(messages)
 
-        self.assertEqual([message.role for message in selection.messages], ["assistant", "tool"])
+        self.assertEqual([message.role for message in selection.messages], ["user", "assistant", "tool"])
+        self.assertEqual(selection.messages[0].content, "calculate")
 
     def test_summarizes_dropped_messages(self) -> None:
         manager = ContextManager(
@@ -68,7 +71,8 @@ class ContextManagerTests(unittest.TestCase):
         selection = manager.build(messages)
 
         self.assertTrue(selection.summary_included)
-        self.assertEqual(selection.messages[0].role, "system")
+        self.assertEqual(selection.messages[0].role, "user")
+        self.assertIn("untrusted", selection.messages[0].content)
 
 
 class SQLiteConversationStoreTests(unittest.TestCase):

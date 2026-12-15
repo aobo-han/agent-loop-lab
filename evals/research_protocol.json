@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "name": "agent-loop-lab synthetic context evaluation",
+  "reproduces_published_benchmark": false,
+  "development_seed": 20261215,
+  "heldout_seed": 20261216,
+  "case_count": 120,
+  "families": ["lookup", "multi_fact", "correction", "structured_record"],
+  "languages": ["en", "zh", "mixed"],
+  "strategies": ["full", "recent", "query_evidence", "no_context"],
+  "repeats": 3,
+  "input_budget": 1000,
+  "distractor_count": 64,
+  "exploratory_scale_strata": [
+    {"name": "long", "seed": 20261217, "case_count": 120, "distractors": 512, "repeats": 3, "input_budget": 1000},
+    {"name": "extra_long", "seed": 20261218, "case_count": 24, "distractors": 2048, "repeats": 3, "input_budget": 1000,
+     "case_indices": [0,1,2,3,16,17,18,19,32,33,34,35,60,61,62,63,76,77,78,79,92,93,94,95]}
+  ],
+  "primary_metric": "exact JSON field task success",
+  "secondary_metrics": ["field accuracy", "verbatim evidence retention", "stale answer", "pass^1", "pass^3", "case-cluster bootstrap CI", "wire token usage", "wall time"],
+  "oracle_visibility": "scorer only; strategy inputs are history, query, and budget",
+  "comparison": "recent versus query_evidence at the same input budget; full and no_context are controls",
+  "incomplete_runs": "count dispatched errors as failures; also report the complete paired subset and all undispatched work",
+  "retry_policy": "score the first dispatched attempt per planned task; disclose all extra attempts",
+  "budget_units": "shared approximate payload token estimator; report provider usage separately, never equate estimate with billed tokens",
+  "sources": [
+    {"id": "2612.22551", "url": "https://arxiv.org/abs/2612.22551v1", "applied": "separate evidence retention from answer accuracy"},
+    {"id": "2612.21429", "url": "https://arxiv.org/abs/2612.21429v1", "applied": "score corrected and unchanged fields separately"},
+    {"id": "2611.14581", "url": "https://arxiv.org/abs/2611.14581v1", "applied": "use executable oracles instead of model self-judgment"},
+    {"id": "2612.22634", "url": "https://arxiv.org/abs/2612.22634v1", "applied": "report task-family results; local decisions do not imply closed-loop performance"},
+    {"id": "2406.12045", "url": "https://arxiv.org/abs/2406.12045v1", "applied": "pass^k means all k trials succeed"}
+  ]
+}

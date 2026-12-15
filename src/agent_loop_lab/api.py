@@ -36,6 +36,7 @@ from .long_term_memory import (
     InMemoryLongTermMemoryStore,
     LongTermMemoryStore,
     MemoryRecord,
+    MemoryRevisionConflictError,
     SQLiteLongTermMemoryStore,
 )
 from .models import Message
@@ -97,6 +98,15 @@ class MemoryCreateRequest(BaseModel):
     source_event_ids: list[str] = Field(default_factory=list, max_length=20)
     confidence: float = Field(default=1.0, ge=0, le=1)
     expires_at: datetime | None = None
+    valid_from: datetime | None = None
+
+
+class MemoryReviseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    content: str = Field(min_length=1, max_length=2000)
+    effective_at: datetime | None = None
+    source_event_ids: list[str] = Field(default_factory=list, max_length=20)
 
 
 class MemoryView(BaseModel):
@@ -108,6 +118,8 @@ class MemoryView(BaseModel):
     confidence: float
     created_at: str
     expires_at: str | None
+    valid_from: str | None
+    supersedes_id: str | None
 
 
 class MemoryListResponse(BaseModel):
@@ -116,6 +128,8 @@ class MemoryListResponse(BaseModel):
 
 
 AgentFactory = Callable[[], Agent | AsyncAgent]
+# Timestamp normalization can overflow at the supported datetime bounds.
+_INVALID_MEMORY_INPUT_ERRORS = (ValueError, OverflowError)
 _logger = logging.getLogger(__name__)
 
 
@@ -131,11 +145,11 @@ def create_app(
     journal = request_journal or InMemoryRequestJournal()
     session_coordinator = coordinator or SessionCoordinator()
     long_term_store = memory_store or InMemoryLongTermMemoryStore()
-    app = FastAPI(title="agent-loop-lab", version="0.11.0")
+    app = FastAPI(title="agent-loop-lab", version="0.12.0")
 
     @app.get("/health")
     def health() -> dict[str, str]:
-        return {"status": "ok", "version": "0.11.0"}
+        return {"status": "ok", "version": "0.12.0"}
 
     @app.post("/v1/chat", response_model=ChatResponse)
     async def chat(request: ChatRequest) -> ChatResponse:
@@ -164,6 +178,17 @@ def create_app(
             )
             try:
                 agent = agent_factory()
+            except Exception as exc:
+                _logger.error("Agent construction failed (%s)", type(exc).__name__)
+                raise HTTPException(
+                    status_code=500,
+                    detail={
+                        "code": "agent_configuration_error",
+                        "message": "The agent could not be created",
+                    },
+                ) from exc
+
+            try:
                 try:
                     pending_run: Any = agent.run(
                         request.message,
@@ -262,9 +287,10 @@ def create_app(
                     expires_at=(
                         request.expires_at.isoformat() if request.expires_at else None
                     ),
+                    valid_from=(request.valid_from.isoformat() if request.valid_from else None),
                 )
             )
-        except ValueError as exc:
+        except _INVALID_MEMORY_INPUT_ERRORS as exc:
             raise HTTPException(
                 status_code=400,
                 detail={"code": "invalid_memory", "message": str(exc)},
@@ -279,14 +305,15 @@ def create_app(
         session_id: str,
         query: str = "",
         limit: int = 20,
+        as_of: datetime | None = None,
     ) -> MemoryListResponse:
         try:
             records = (
-                long_term_store.search(session_id, query, limit=limit)
+                long_term_store.search(session_id, query, limit=limit, as_of=as_of.isoformat() if as_of else None)
                 if query.strip()
-                else long_term_store.list(session_id, limit=limit)
+                else long_term_store.list(session_id, limit=limit, as_of=as_of.isoformat() if as_of else None)
             )
-        except ValueError as exc:
+        except _INVALID_MEMORY_INPUT_ERRORS as exc:
             raise HTTPException(
                 status_code=400,
                 detail={"code": "invalid_memory_query", "message": str(exc)},
@@ -295,6 +322,30 @@ def create_app(
             session_id=session_id,
             memories=[_memory_view(record) for record in records],
         )
+
+    @app.get("/v1/sessions/{session_id}/memories/{memory_id}", response_model=MemoryView)
+    def get_memory(session_id: str, memory_id: str) -> MemoryView:
+        try:
+            record = long_term_store.get(session_id, memory_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail={"code": "invalid_memory", "message": str(exc)}) from exc
+        if record is None:
+            raise HTTPException(status_code=404, detail={"code": "memory_not_found"})
+        return _memory_view(record)
+
+    @app.post("/v1/sessions/{session_id}/memories/{memory_id}/revisions", response_model=MemoryView, status_code=201)
+    def revise_memory(session_id: str, memory_id: str, request: MemoryReviseRequest) -> MemoryView:
+        try:
+            record = long_term_store.revise(
+                session_id, memory_id, content=request.content,
+                effective_at=request.effective_at.isoformat() if request.effective_at else None,
+                source_event_ids=tuple(request.source_event_ids),
+            )
+        except MemoryRevisionConflictError as exc:
+            raise HTTPException(status_code=409, detail={"code": "memory_revision_conflict", "message": str(exc)}) from exc
+        except _INVALID_MEMORY_INPUT_ERRORS as exc:
+            raise HTTPException(status_code=400, detail={"code": "invalid_memory", "message": str(exc)}) from exc
+        return _memory_view(record)
 
     @app.delete("/v1/sessions/{session_id}/memories/{memory_id}")
     def forget_memory(session_id: str, memory_id: str) -> dict[str, object]:
@@ -330,6 +381,8 @@ def _memory_view(record: MemoryRecord) -> MemoryView:
         confidence=record.confidence,
         created_at=record.created_at,
         expires_at=record.expires_at,
+        valid_from=record.valid_from,
+        supersedes_id=record.supersedes_id,
     )
 
 
@@ -370,11 +423,18 @@ def _default_agent_factory() -> AsyncAgent:
     timeout = float(os.getenv("AGENT_MODEL_TIMEOUT_SECONDS", default_timeout))
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("AGENT_MODEL_TIMEOUT_SECONDS must be finite and positive")
+    # Build every non-model dependency before creating the model client. An
+    # invalid context strategy must not leave an unowned client behind.
+    context_manager = ContextManager(
+        ContextBudget(),
+        strategy=os.getenv("AGENT_CONTEXT_STRATEGY", "recent"),
+    )
+    registry = build_default_registry()
     return AsyncAgent(
         async_model_from_env(),
-        build_default_registry(),
+        registry,
         model_timeout_seconds=timeout,
-        context_manager=ContextManager(ContextBudget()),
+        context_manager=context_manager,
         owns_model=True,
     )
 
