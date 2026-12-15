@@ -84,7 +84,7 @@ campus/LAN gateway in PowerShell (the `.env.example` file is a reference, not an
 automatically loaded secrets file):
 
 ```powershell
-$env:OPENAI_BASE_URL = "http://10.219.177.125:18080/v1"
+$env:OPENAI_BASE_URL = "http://192.168.0.202:18080/v1"
 $env:OPENAI_MODEL = "MiniMax-M4"
 $env:AGENT_MODEL_API = "chat_completions"
 # PowerShell 7: hidden input, so the key is not embedded in shell history.

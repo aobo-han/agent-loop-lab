@@ -564,10 +564,20 @@ async def run_research(
         owned_transport = transport is None
         transport = transport or StreamingChatTransport(api_key, base_url, config)
         queue = asyncio.Queue()
+        pending_reservations: dict[int, int] = {}
         for task in tasks:
             prior = latest.get(task.task_id)
             if prior is None or (config.retry_unknown and prior.get("status") == "unknown_charge"):
                 queue.put_nowait(task)
+                reservation = task.reservation(config)
+                pending_reservations[reservation] = pending_reservations.get(reservation, 0) + 1
+
+        def discard_pending_reservation(reservation: int) -> None:
+            remaining = pending_reservations[reservation] - 1
+            if remaining:
+                pending_reservations[reservation] = remaining
+            else:
+                del pending_reservations[reservation]
 
         def emit(event, **fields):
             if on_event:
@@ -578,10 +588,11 @@ async def run_research(
             try:
                 quota = await quota_reader()
                 checkpoint.append("quota_snapshot", quota=quota)
-                if quota["status"] != "active":
+                if quota["status"] != "active" and stop_reason != "budget_guard":
                     stop_reason = "token_destroyed"
             except Exception:
-                stop_reason = "quota_unavailable"
+                if stop_reason != "budget_guard":
+                    stop_reason = "quota_unavailable"
 
         async def heartbeat(task_id, started):
             while True:
@@ -604,17 +615,28 @@ async def run_research(
                         held = uncertain + in_flight
                         gateway_room = quota["remaining_tokens"] - config.reserve_tokens - held - max(0, known - billed)
                         experiment_room = config.budget_tokens - cost_floor - held
-                        if stop_reason is None and reservation <= min(gateway_room, experiment_room):
+                        available_room = min(gateway_room, experiment_room)
+                        if stop_reason is None and reservation <= available_room:
+                            discard_pending_reservation(reservation)
                             active_reservations[task.task_id] = reservation
                             admitted = True
                             break
+                        # Once no request is in flight, no active reservation can
+                        # settle and release room. If even the cheapest pending
+                        # task cannot fit, the remaining budget is irrecoverable
+                        # for this manifest.
+                        if (stop_reason is None and not in_flight and pending_reservations
+                                and min(pending_reservations) > available_room):
+                            stop_reason = "budget_guard"
+                            capacity_changed.set()
                         # A reservation is not a charge. Wait for current requests
                         # to settle rather than prematurely skipping the rest of
                         # the manifest when temporary in-flight holds fill it.
                         if (stop_reason is None and in_flight
-                                and reservation <= min(gateway_room, experiment_room) + in_flight):
+                                and reservation <= available_room + in_flight):
                             capacity_changed.clear()
                         else:
+                            discard_pending_reservation(reservation)
                             emit("task_skipped", task_id=task.task_id, reason=stop_reason or "budget_guard")
                             break
                     await capacity_changed.wait()
