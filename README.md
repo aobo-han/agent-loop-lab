@@ -1,7 +1,8 @@
 # agent-loop-lab
 
 A small Python agent loop that grows in visible layers from a deterministic V0.1
-learning scaffold to a guarded V0.10 service with durable, retrievable memory.
+learning scaffold to a guarded V0.11 service with durable memory and real
+OpenAI-compatible Chat Completions experiments, including MiniMax-M4.
 
 The original loop is still the center of the project:
 
@@ -28,6 +29,7 @@ user message
 | V0.8 | structured tool results and retry policy | stable errors and side-effect-safe retries |
 | V0.9 | parallel tool batches, approvals, and run budgets | bounded cost and controlled side effects |
 | V0.10 | structured long-term memory and retrieval | relevant recall, expiry, provenance, and deletion |
+| V0.11 | Chat Completions, MiniMax-M4 experiments, and token accounting | protocol isolation, tool round trips, and observable usage |
 
 See [docs/VERSIONS.md](docs/VERSIONS.md) for the code path and trade-offs of each
 layer. This is still a learning project rather than a production framework.
@@ -61,9 +63,10 @@ These commands do not make network requests and do not require an API key.
 Copy `.env.example` values into your environment and set real values without
 committing them:
 
-```bash
-set OPENAI_API_KEY=your-key
-set OPENAI_MODEL=a-model-available-to-your-project
+```powershell
+$env:OPENAI_API_KEY = "your-key"
+$env:OPENAI_MODEL = "a-model-available-to-your-project"
+$env:AGENT_MODEL_API = "responses"
 python examples/real_openai_demo.py
 ```
 
@@ -72,11 +75,79 @@ and feeds function outputs back into the next model request. Independent functio
 calls from one model response run concurrently on the async path while preserving
 their original order.
 
+## Run with MiniMax-M4 (V0.11)
+
+Install `.[api,dev]` above, or `.[openai]` for just the live examples. Configure the
+campus/LAN gateway in PowerShell (the `.env.example` file is a reference, not an
+automatically loaded secrets file):
+
+```powershell
+$env:OPENAI_BASE_URL = "http://10.219.177.125:18080/v1"
+$env:OPENAI_MODEL = "MiniMax-M4"
+$env:AGENT_MODEL_API = "chat_completions"
+# PowerShell 7: hidden input, so the key is not embedded in shell history.
+$env:OPENAI_API_KEY = Read-Host "MiniMax API key" -MaskInput
+
+# Free gateway quota query; no model call.
+python examples/minimax_demo.py --usage-only
+# One calculator round trip (normally two model calls).
+python examples/minimax_demo.py
+# Direct reply, calculator, and two independent tools; write a local report.
+python examples/minimax_demo.py --case all --output artifacts/minimax-report.json
+```
+
+On the relay machine itself, use `http://127.0.0.1:18080/v1`. The private campus
+address must be reachable from the machine running Python. On Bash, use `export`
+instead of PowerShell's `$env:` assignments.
+
+The new synchronous and asynchronous adapters translate function schemas and
+preserve tool-call IDs and structured results. They read public `content` and
+`tool_calls`; `reasoning_content` is not printed, stored, or replayed. No
+`max_tokens` cap is sent. Empty public output and truncated responses fail
+explicitly, and SDK automatic retries are disabled for these adapters.
+
+Each live case reports its answer, tool results, model steps, tool batch sizes,
+latency, and received token usage. Tests require the expected tools to execute
+successfully, rather than accepting a model's unaided arithmetic answer. The
+two-tool case records whether the model requested a batch; it accepts sequential
+calls too. These are small integration probes, not a model-quality benchmark.
+
+`prompt_tokens + completion_tokens` gives the usual total; `reasoning_tokens` is
+already included in completion tokens. Missing usage fields are recorded as zero
+(unknown), not proof of a free request. The gateway's `/token/usage` endpoint is
+the authority for the shared token's remaining quota. It is a relay extension,
+not a standard OpenAI endpoint.
+
+The supplied gateway has a 10,000,000-token quota, a 60 RPM limit, and at most
+8 concurrent requests. Exhaustion permanently destroys the token. The experiment
+runs cases sequentially with at most 3 model steps and 4 tool calls per case;
+it checks quota before starting but does not reserve tokens or implement a global
+rate limiter. Avoid launching many experiments with the same key at once.
+
+See [the MiniMax experiment notes (中文)](docs/MINIMAX_M4.md) for protocol details,
+error handling, and validation evidence. The original offline examples and CI
+remain network-free.
+
 ## Run the HTTP API
 
 ```bash
 uvicorn agent_loop_lab.api:app --host 127.0.0.1 --port 8000
 ```
+
+The service uses the same `AGENT_MODEL_API` selection (`responses` by default;
+`chat_completions` for MiniMax). The model timeout defaults to 30 seconds for
+Responses and 120 seconds for Chat Completions; override the loop timeout with
+`AGENT_MODEL_TIMEOUT_SECONDS`. The Chat SDK also has a 120-second timeout.
+Existing per-run wall-time and tool-call budgets still apply.
+
+Each default HTTP request owns its model and closes it after success, failure, or
+cancellation. Adapters leave explicitly injected SDK clients open for their
+caller. Async runs use one deadline across model calls and tool batches; a
+shorter per-model timeout still reports `model_timeout`, while exhausting the run
+deadline reports `time_budget`. Completed tool observations survive a timed-out
+batch, with explicit `RUN_TIME_BUDGET` observations for cancelled waits.
+See [runtime reliability notes](docs/RUNTIME_RELIABILITY.md) for ownership,
+cancellation behavior, and the regression cases.
 
 Example request:
 
@@ -108,6 +179,8 @@ docker build -t agent-loop-lab .
 docker run --rm -p 8000:8000 \
   -e OPENAI_API_KEY \
   -e OPENAI_MODEL \
+  -e OPENAI_BASE_URL \
+  -e AGENT_MODEL_API \
   agent-loop-lab
 ```
 
@@ -119,7 +192,12 @@ docker run --rm -p 8000:8000 \
 - Session IDs scope data but are not authentication or tenant isolation.
 - Same-process session requests are serialized; multi-process coordination would
   require a shared lock or queue.
+- Async deadlines require cooperative cancellation. Synchronous tools already
+  running in worker threads can continue after their wait is cancelled; a timeout
+  cannot prove that a side effect did not happen. The synchronous `Agent` checks
+  its wall-time budget between steps and cannot interrupt in-flight work.
 - There is no rate limiting, distributed tracing, streaming, or production secret
   manager. Do not expose this learning service directly to the public internet.
 - The deterministic evaluation set checks contracts and regressions; it does not
-  establish live-model quality.
+  establish live-model quality. The optional MiniMax smoke experiment verifies
+  only a few real protocol/tool interactions.

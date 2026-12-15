@@ -6,6 +6,12 @@ __pycache__/
 .venv/
 venv/
 .env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+artifacts/
 dist/
 build/
 *.egg-info/
