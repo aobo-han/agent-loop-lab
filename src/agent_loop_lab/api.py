@@ -6,6 +6,7 @@ from dataclasses import asdict
 from hashlib import sha256
 import inspect
 import json
+import logging
 import math
 import os
 from datetime import datetime
@@ -115,6 +116,7 @@ class MemoryListResponse(BaseModel):
 
 
 AgentFactory = Callable[[], Agent | AsyncAgent]
+_logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -161,14 +163,24 @@ def create_app(
                 limit=5,
             )
             try:
-                pending_run: Any = agent_factory().run(
-                    request.message,
-                    history=snapshot.messages,
-                    memories=tuple(memory.render() for memory in memories),
-                )
-                run: AgentRun = (
-                    await pending_run if inspect.isawaitable(pending_run) else pending_run
-                )
+                agent = agent_factory()
+                try:
+                    pending_run: Any = agent.run(
+                        request.message,
+                        history=snapshot.messages,
+                        memories=tuple(memory.render() for memory in memories),
+                    )
+                    run: AgentRun = (
+                        await pending_run if inspect.isawaitable(pending_run) else pending_run
+                    )
+                finally:
+                    if isinstance(agent, AsyncAgent):
+                        try:
+                            await agent.aclose()
+                        except Exception as exc:
+                            # Cleanup must not mask a run failure, cancellation,
+                            # or successful response. Avoid logging provider text.
+                            _logger.warning("Model cleanup failed (%s)", type(exc).__name__)
                 _save_snapshot(
                     conversation_store,
                     request.session_id,
@@ -363,6 +375,7 @@ def _default_agent_factory() -> AsyncAgent:
         build_default_registry(),
         model_timeout_seconds=timeout,
         context_manager=ContextManager(ContextBudget()),
+        owns_model=True,
     )
 
 

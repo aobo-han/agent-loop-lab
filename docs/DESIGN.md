@@ -72,6 +72,25 @@ Usage is observed on the adapter instance and is independent of context-token
 estimates. `reasoning_tokens` is a completion-token subset. Reasoning text is
 discarded, and the gateway-specific quota lookup is a separate optional module.
 
+## Request ownership and async deadlines
+
+The default HTTP factory marks its newly created model as owned by `AsyncAgent`.
+The endpoint awaits `aclose()` in a `finally` block, including on cancellation.
+Custom agents borrow their model by default. Both provider adapters close only
+SDK clients they created; injecting a client leaves its lifecycle with the caller.
+Cleanup exceptions are logged by type without overriding the run outcome.
+Async cleanup shares a single shielded task so concurrent close calls do not
+double-close resources. Caller cancellation waits for cleanup to settle and then
+propagates, without being replaced by a cleanup exception.
+
+An async run computes a single monotonic deadline. Each model wait receives the
+smaller of its per-call timeout and the remaining run budget. Tool tasks share
+that same deadline. A timed-out batch cancels and settles pending tasks, preserves
+completed results, and records `RUN_TIME_BUDGET` observations for cancelled waits
+in the original call order. Cancellation from the caller propagates after child
+tasks are settled; the HTTP service does not save a cancelled run's partial history.
+See [runtime reliability notes](RUNTIME_RELIABILITY.md) for the boundaries.
+
 ## Remaining limitations
 
 - no auth, quotas, rate limiting, or tenant isolation;

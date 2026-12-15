@@ -12,6 +12,7 @@ import os
 from typing import Any, Mapping, Sequence
 
 from .models import Message, ModelResponse, ToolCall
+from .lifecycle import AsyncCloseOnce
 
 
 _USAGE_KEYS = ("prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens")
@@ -213,6 +214,8 @@ class OpenAIChatCompletionsModel(_ChatCompletionsBase):
         timeout_seconds: float = 120.0,
     ) -> None:
         self._configure(model, instructions, timeout_seconds)
+        self._owns_client = client is None
+        self._closed = False
         if client is None:
             try:
                 from openai import OpenAI
@@ -231,7 +234,9 @@ class OpenAIChatCompletionsModel(_ChatCompletionsBase):
         return self._parse_response(response)
 
     def close(self) -> None:
-        self._client.close()
+        if self._owns_client and not self._closed:
+            self._client.close()
+            self._closed = True
 
 
 class AsyncOpenAIChatCompletionsModel(_ChatCompletionsBase):
@@ -248,6 +253,8 @@ class AsyncOpenAIChatCompletionsModel(_ChatCompletionsBase):
         timeout_seconds: float = 120.0,
     ) -> None:
         self._configure(model, instructions, timeout_seconds)
+        self._owns_client = client is None
+        self._closed = False
         if client is None:
             try:
                 from openai import AsyncOpenAI
@@ -255,6 +262,7 @@ class AsyncOpenAIChatCompletionsModel(_ChatCompletionsBase):
                 raise RuntimeError("Install the OpenAI extra: pip install -e '.[openai]'") from exc
             client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=timeout_seconds, max_retries=0)
         self._client = client
+        self._client_closer = AsyncCloseOnce(client.close) if self._owns_client else None
 
     async def respond(
         self,
@@ -266,4 +274,6 @@ class AsyncOpenAIChatCompletionsModel(_ChatCompletionsBase):
         return self._parse_response(response)
 
     async def close(self) -> None:
-        await self._client.close()
+        if self._client_closer is not None:
+            await self._client_closer.close()
+            self._closed = True

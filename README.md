@@ -140,6 +140,15 @@ Responses and 120 seconds for Chat Completions; override the loop timeout with
 `AGENT_MODEL_TIMEOUT_SECONDS`. The Chat SDK also has a 120-second timeout.
 Existing per-run wall-time and tool-call budgets still apply.
 
+Each default HTTP request owns its model and closes it after success, failure, or
+cancellation. Adapters leave explicitly injected SDK clients open for their
+caller. Async runs use one deadline across model calls and tool batches; a
+shorter per-model timeout still reports `model_timeout`, while exhausting the run
+deadline reports `time_budget`. Completed tool observations survive a timed-out
+batch, with explicit `RUN_TIME_BUDGET` observations for cancelled waits.
+See [runtime reliability notes](docs/RUNTIME_RELIABILITY.md) for ownership,
+cancellation behavior, and the regression cases.
+
 Example request:
 
 ```powershell
@@ -183,6 +192,10 @@ docker run --rm -p 8000:8000 \
 - Session IDs scope data but are not authentication or tenant isolation.
 - Same-process session requests are serialized; multi-process coordination would
   require a shared lock or queue.
+- Async deadlines require cooperative cancellation. Synchronous tools already
+  running in worker threads can continue after their wait is cancelled; a timeout
+  cannot prove that a side effect did not happen. The synchronous `Agent` checks
+  its wall-time budget between steps and cannot interrupt in-flight work.
 - There is no rate limiting, distributed tracing, streaming, or production secret
   manager. Do not expose this learning service directly to the public internet.
 - The deterministic evaluation set checks contracts and regressions; it does not

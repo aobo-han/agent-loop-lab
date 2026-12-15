@@ -53,7 +53,7 @@ python examples/minimax_demo.py --case all --output artifacts/minimax-report.jso
 未返回的 usage 字段记为 0，含义是未知；网络失败后没有收到 usage 的请求也可能
 已被网关计费。本地统计只描述收到的响应，共享令牌剩余额度以网关查询为准。
 
-## 2026-12-15 验证记录
+## 2026-12-15 首轮 V0.11 验证记录
 
 环境：Windows、Python 3.11.9、OpenAI SDK 2.54.0；模型 `MiniMax-M4`。
 完整可公开报告见 [minimax-m4-2026-12-15.json](experiments/minimax-m4-2026-12-15.json)。
@@ -73,7 +73,7 @@ python examples/minimax_demo.py --case all --output artifacts/minimax-report.jso
 协议设计审查，分别消耗 484 和 4,647 Token。审查建议涉及批次重放、截断拒绝、
 空推理用量及传输失败计数，已由相应测试覆盖或记入限制。
 
-本次任务网关累计 **7 次请求 / 8,311 Token**；验证后状态为 `active`，
+首轮 V0.11 验证结束时网关累计 **7 次请求 / 8,311 Token**；当时状态为 `active`，
 剩余 **9,991,689 / 10,000,000 Token**。这是当时快照，后续调用会改变数值。
 报告只保留公开答案、工具结果和数值用量，不包含令牌或推理正文。
 
