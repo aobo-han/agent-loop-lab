@@ -1,0 +1,532 @@
+{
+  "status": "complete",
+  "generated_at_utc": "2026-12-15T15:11:54.767513+00:00",
+  "bootstrap_samples": 2000,
+  "manifest": {
+    "schema_version": 1,
+    "benchmark": "agent-loop-lab synthetic context evaluation",
+    "reproduces_published_benchmark": false,
+    "seed": 20261216,
+    "case_count": 120,
+    "task_count": 1440,
+    "repeats": 3,
+    "strategies": [
+      "full",
+      "recent",
+      "query_evidence",
+      "no_context"
+    ],
+    "input_budget": 1000,
+    "distractor_count": 64,
+    "case_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      63,
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      86,
+      87,
+      88,
+      89,
+      90,
+      91,
+      92,
+      93,
+      94,
+      95,
+      96,
+      97,
+      98,
+      99,
+      100,
+      101,
+      102,
+      103,
+      104,
+      105,
+      106,
+      107,
+      108,
+      109,
+      110,
+      111,
+      112,
+      113,
+      114,
+      115,
+      116,
+      117,
+      118,
+      119
+    ],
+    "oracle_file": "oracles.jsonl",
+    "tasks_file": "tasks.jsonl",
+    "runner_manifest_file": "runner-manifest.json",
+    "artifact_sha256": {
+      "tasks.jsonl": "aef84132a6d58c8938a1c925e2c11864900ae0f07551d92528bf710c86087a74",
+      "oracles.jsonl": "11c0c977db44632ed0a087be42ebf425607f4397e84f5621d47af218cd0e4038",
+      "runner-manifest.json": "9a361c0a2bbd45ee72a244edf6820cb28b485b09a773e52f456f84c84fdf08f5"
+    }
+  },
+  "checkpoint_sources": [
+    {
+      "path": "artifacts/research-main-results.jsonl",
+      "sha256": "4c94848a01e8f7ac2d7daefefa56b5b88d1a8a4aef665ddfd14e9a3611ad2b0a",
+      "selected_events": 810
+    },
+    {
+      "path": "artifacts/research-main-evidence-results.jsonl",
+      "sha256": "7cc98a7f2576b594d37f39e16f29baecef58ff8625aa7310c32b49eb9be3d8db",
+      "selected_events": 721
+    },
+    {
+      "path": "artifacts/research-unified-continuation-10.jsonl",
+      "sha256": "351ceef5b5eea4953f5566c04aa036bce1d35dd80d945bebaadbeff070ff9705",
+      "selected_events": 1
+    },
+    {
+      "path": "artifacts/research-unified-continuation-2.jsonl",
+      "sha256": "b9932a1f088cd4a745c46b92f120988283aa4e2040ea60ca49c4430ab92d989b",
+      "selected_events": 623
+    },
+    {
+      "path": "artifacts/research-unified-continuation-3.jsonl",
+      "sha256": "25e0a9ef466da950535c5ae5c0b0ccc768b0341826e8e6196e0271d88ce71b5a",
+      "selected_events": 217
+    },
+    {
+      "path": "artifacts/research-unified-continuation-4.jsonl",
+      "sha256": "e180c391cc4c413fb4244d52fb01b3821a42e99465c51960abafb5ff781a8256",
+      "selected_events": 269
+    },
+    {
+      "path": "artifacts/research-unified-continuation-5.jsonl",
+      "sha256": "e3c2d1b8ae38cb06f39214b023e30a9c08b563fad9789e8034c992f0ccbd3b39",
+      "selected_events": 5
+    },
+    {
+      "path": "artifacts/research-unified-continuation-6.jsonl",
+      "sha256": "f1a4ae7d56158f4173df545f92ee14c5ce3b7d2adbfe789440ba4c7654be5285",
+      "selected_events": 189
+    },
+    {
+      "path": "artifacts/research-unified-continuation-7.jsonl",
+      "sha256": "01bd948bcbc036802149cab2706d7e00aa33ef8a24ac4c40eef4dd366ad6c824",
+      "selected_events": 55
+    },
+    {
+      "path": "artifacts/research-unified-continuation-8.jsonl",
+      "sha256": "265f4d05e7ca0e5616bf1c34357e0e540d37157384b6c922e8d4d49325ce1bdd",
+      "selected_events": 1
+    },
+    {
+      "path": "artifacts/research-unified-continuation-9.jsonl",
+      "sha256": "d932152e823d6eeab2e49acf5aadf79c586efea250a3b229fd07759f1cd12582",
+      "selected_events": 1
+    }
+  ],
+  "summary": {
+    "planned_count": 1440,
+    "observed_count": 1440,
+    "unobserved_count": 0,
+    "complete_paired_cases": 120,
+    "complete_case_ids": [
+      "correction-20261216-0002",
+      "correction-20261216-0006",
+      "correction-20261216-0010",
+      "correction-20261216-0014",
+      "correction-20261216-0018",
+      "correction-20261216-0022",
+      "correction-20261216-0026",
+      "correction-20261216-0030",
+      "correction-20261216-0034",
+      "correction-20261216-0038",
+      "correction-20261216-0042",
+      "correction-20261216-0046",
+      "correction-20261216-0050",
+      "correction-20261216-0054",
+      "correction-20261216-0058",
+      "correction-20261216-0062",
+      "correction-20261216-0066",
+      "correction-20261216-0070",
+      "correction-20261216-0074",
+      "correction-20261216-0078",
+      "correction-20261216-0082",
+      "correction-20261216-0086",
+      "correction-20261216-0090",
+      "correction-20261216-0094",
+      "correction-20261216-0098",
+      "correction-20261216-0102",
+      "correction-20261216-0106",
+      "correction-20261216-0110",
+      "correction-20261216-0114",
+      "correction-20261216-0118",
+      "lookup-20261216-0000",
+      "lookup-20261216-0004",
+      "lookup-20261216-0008",
+      "lookup-20261216-0012",
+      "lookup-20261216-0016",
+      "lookup-20261216-0020",
+      "lookup-20261216-0024",
+      "lookup-20261216-0028",
+      "lookup-20261216-0032",
+      "lookup-20261216-0036",
+      "lookup-20261216-0040",
+      "lookup-20261216-0044",
+      "lookup-20261216-0048",
+      "lookup-20261216-0052",
+      "lookup-20261216-0056",
+      "lookup-20261216-0060",
+      "lookup-20261216-0064",
+      "lookup-20261216-0068",
+      "lookup-20261216-0072",
+      "lookup-20261216-0076",
+      "lookup-20261216-0080",
+      "lookup-20261216-0084",
+      "lookup-20261216-0088",
+      "lookup-20261216-0092",
+      "lookup-20261216-0096",
+      "lookup-20261216-0100",
+      "lookup-20261216-0104",
+      "lookup-20261216-0108",
+      "lookup-20261216-0112",
+      "lookup-20261216-0116",
+      "multi_fact-20261216-0001",
+      "multi_fact-20261216-0005",
+      "multi_fact-20261216-0009",
+      "multi_fact-20261216-0013",
+      "multi_fact-20261216-0017",
+      "multi_fact-20261216-0021",
+      "multi_fact-20261216-0025",
+      "multi_fact-20261216-0029",
+      "multi_fact-20261216-0033",
+      "multi_fact-20261216-0037",
+      "multi_fact-20261216-0041",
+      "multi_fact-20261216-0045",
+      "multi_fact-20261216-0049",
+      "multi_fact-20261216-0053",
+      "multi_fact-20261216-0057",
+      "multi_fact-20261216-0061",
+      "multi_fact-20261216-0065",
+      "multi_fact-20261216-0069",
+      "multi_fact-20261216-0073",
+      "multi_fact-20261216-0077",
+      "multi_fact-20261216-0081",
+      "multi_fact-20261216-0085",
+      "multi_fact-20261216-0089",
+      "multi_fact-20261216-0093",
+      "multi_fact-20261216-0097",
+      "multi_fact-20261216-0101",
+      "multi_fact-20261216-0105",
+      "multi_fact-20261216-0109",
+      "multi_fact-20261216-0113",
+      "multi_fact-20261216-0117",
+      "structured_record-20261216-0003",
+      "structured_record-20261216-0007",
+      "structured_record-20261216-0011",
+      "structured_record-20261216-0015",
+      "structured_record-20261216-0019",
+      "structured_record-20261216-0023",
+      "structured_record-20261216-0027",
+      "structured_record-20261216-0031",
+      "structured_record-20261216-0035",
+      "structured_record-20261216-0039",
+      "structured_record-20261216-0043",
+      "structured_record-20261216-0047",
+      "structured_record-20261216-0051",
+      "structured_record-20261216-0055",
+      "structured_record-20261216-0059",
+      "structured_record-20261216-0063",
+      "structured_record-20261216-0067",
+      "structured_record-20261216-0071",
+      "structured_record-20261216-0075",
+      "structured_record-20261216-0079",
+      "structured_record-20261216-0083",
+      "structured_record-20261216-0087",
+      "structured_record-20261216-0091",
+      "structured_record-20261216-0095",
+      "structured_record-20261216-0099",
+      "structured_record-20261216-0103",
+      "structured_record-20261216-0107",
+      "structured_record-20261216-0111",
+      "structured_record-20261216-0115",
+      "structured_record-20261216-0119"
+    ],
+    "incomplete_cases": 0,
+    "strategies": {
+      "full": {
+        "observed": 360,
+        "passed": 342,
+        "success_rate": 0.95,
+        "family_macro": 0.95,
+        "by_family": {
+          "correction": {
+            "observed": 90,
+            "success_rate": 0.9888888888888889
+          },
+          "lookup": {
+            "observed": 90,
+            "success_rate": 1.0
+          },
+          "multi_fact": {
+            "observed": 90,
+            "success_rate": 1.0
+          },
+          "structured_record": {
+            "observed": 90,
+            "success_rate": 0.8111111111111111
+          }
+        },
+        "complete_case_success_rate": 0.95,
+        "complete_case_ci95": [
+          0.9166666666666666,
+          0.9777777777777777
+        ],
+        "pass_k": {
+          "1": 0.95,
+          "3": 0.9083333333333333
+        },
+        "mean_field_accuracy": 0.9527777777777777,
+        "mean_evidence_retention": 1.0,
+        "stale_answers": 0,
+        "transport_failures": 3
+      },
+      "recent": {
+        "observed": 360,
+        "passed": 130,
+        "success_rate": 0.3611111111111111,
+        "family_macro": 0.3611111111111111,
+        "by_family": {
+          "correction": {
+            "observed": 90,
+            "success_rate": 0.4444444444444444
+          },
+          "lookup": {
+            "observed": 90,
+            "success_rate": 0.5333333333333333
+          },
+          "multi_fact": {
+            "observed": 90,
+            "success_rate": 0.4666666666666667
+          },
+          "structured_record": {
+            "observed": 90,
+            "success_rate": 0.0
+          }
+        },
+        "complete_case_success_rate": 0.3611111111111111,
+        "complete_case_ci95": [
+          0.2777777777777778,
+          0.45
+        ],
+        "pass_k": {
+          "1": 0.3611111111111111,
+          "3": 0.35833333333333334
+        },
+        "mean_field_accuracy": 0.3861111111111111,
+        "mean_evidence_retention": 0.39166666666666666,
+        "stale_answers": 0,
+        "transport_failures": 2
+      },
+      "query_evidence": {
+        "observed": 360,
+        "passed": 341,
+        "success_rate": 0.9472222222222222,
+        "family_macro": 0.9472222222222222,
+        "by_family": {
+          "correction": {
+            "observed": 90,
+            "success_rate": 1.0
+          },
+          "lookup": {
+            "observed": 90,
+            "success_rate": 1.0
+          },
+          "multi_fact": {
+            "observed": 90,
+            "success_rate": 1.0
+          },
+          "structured_record": {
+            "observed": 90,
+            "success_rate": 0.7888888888888889
+          }
+        },
+        "complete_case_success_rate": 0.9472222222222223,
+        "complete_case_ci95": [
+          0.9166666666666666,
+          0.975
+        ],
+        "pass_k": {
+          "1": 0.9472222222222223,
+          "3": 0.8916666666666667
+        },
+        "mean_field_accuracy": 0.9472222222222222,
+        "mean_evidence_retention": 1.0,
+        "stale_answers": 0,
+        "transport_failures": 17
+      },
+      "no_context": {
+        "observed": 360,
+        "passed": 0,
+        "success_rate": 0.0,
+        "family_macro": 0.0,
+        "by_family": {
+          "correction": {
+            "observed": 90,
+            "success_rate": 0.0
+          },
+          "lookup": {
+            "observed": 90,
+            "success_rate": 0.0
+          },
+          "multi_fact": {
+            "observed": 90,
+            "success_rate": 0.0
+          },
+          "structured_record": {
+            "observed": 90,
+            "success_rate": 0.0
+          }
+        },
+        "complete_case_success_rate": 0.0,
+        "complete_case_ci95": [
+          0.0,
+          0.0
+        ],
+        "pass_k": {
+          "1": 0.0,
+          "3": 0.0
+        },
+        "mean_field_accuracy": 0.0,
+        "mean_evidence_retention": 0.0,
+        "stale_answers": 0,
+        "transport_failures": 2
+      }
+    },
+    "paired_differences": {
+      "full_minus_recent": {
+        "mean": 0.5888888888888889,
+        "ci95": [
+          0.5027777777777778,
+          0.6694444444444444
+        ]
+      },
+      "query_evidence_minus_recent": {
+        "mean": 0.586111111111111,
+        "ci95": [
+          0.5027777777777778,
+          0.6666666666666666
+        ]
+      },
+      "no_context_minus_recent": {
+        "mean": -0.3611111111111111,
+        "ci95": [
+          -0.45,
+          -0.275
+        ]
+      }
+    },
+    "benchmark": "agent-loop-lab synthetic context evaluation",
+    "reproduces_published_benchmark": false,
+    "seed": 20261216,
+    "checkpoint_diagnostics": {
+      "attempt_policy": "first dispatched attempt per task; retries never replace it",
+      "planned_tasks": 1440,
+      "dispatched_tasks": 1440,
+      "undispatched_tasks": 0,
+      "attempts": 1440,
+      "additional_attempts": 0,
+      "unfinished_attempts": 0,
+      "failed_or_unknown_attempts": 24,
+      "reported_usage_all_attempts": {
+        "prompt_tokens": 2389953,
+        "completion_tokens": 235695,
+        "total_tokens": 2625648,
+        "reasoning_tokens": 202820
+      },
+      "attempts_missing_total_usage": 5,
+      "ignored_unplanned_task_ids": []
+    }
+  }
+}

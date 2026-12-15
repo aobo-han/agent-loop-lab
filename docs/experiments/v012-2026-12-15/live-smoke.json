@@ -1,0 +1,99 @@
+{
+  "timestamp_utc": "2026-12-15T15:20:02.666955+00:00",
+  "quota_before": {
+    "status": "active",
+    "quota_tokens": 30000000,
+    "used_tokens": 29863507,
+    "remaining_tokens": 136493,
+    "request_count": 2873
+  },
+  "model": "MiniMax-M4",
+  "cases": [
+    {
+      "case_id": "direct",
+      "passed": true,
+      "reasons": [],
+      "answer": "收到",
+      "stop_reason": "final_answer",
+      "steps": 1,
+      "tool_batch_sizes": [
+        0
+      ],
+      "tools": [],
+      "elapsed_seconds": 3.199,
+      "usage": {
+        "prompt_tokens": 501,
+        "completion_tokens": 13,
+        "total_tokens": 514,
+        "reasoning_tokens": 12
+      },
+      "request_count": 1
+    },
+    {
+      "case_id": "calculator",
+      "passed": true,
+      "reasons": [],
+      "answer": "42",
+      "stop_reason": "final_answer",
+      "steps": 2,
+      "tool_batch_sizes": [
+        1,
+        0
+      ],
+      "tools": [
+        {
+          "name": "calculator",
+          "ok": true,
+          "result": "42"
+        }
+      ],
+      "elapsed_seconds": 2.648,
+      "usage": {
+        "prompt_tokens": 1111,
+        "completion_tokens": 47,
+        "total_tokens": 1158,
+        "reasoning_tokens": 17
+      },
+      "request_count": 2
+    },
+    {
+      "case_id": "two-tools",
+      "passed": true,
+      "reasons": [],
+      "answer": "两个结果如下：\n\n- `6 * 7 = 42`\n- `'one two three'` 的词数：`3`",
+      "stop_reason": "final_answer",
+      "steps": 2,
+      "tool_batch_sizes": [
+        2,
+        0
+      ],
+      "tools": [
+        {
+          "name": "calculator",
+          "ok": true,
+          "result": "42"
+        },
+        {
+          "name": "word_count",
+          "ok": true,
+          "result": "3"
+        }
+      ],
+      "elapsed_seconds": 4.844,
+      "usage": {
+        "prompt_tokens": 1241,
+        "completion_tokens": 149,
+        "total_tokens": 1390,
+        "reasoning_tokens": 72
+      },
+      "request_count": 2
+    }
+  ],
+  "quota_after": {
+    "status": "active",
+    "quota_tokens": 30000000,
+    "used_tokens": 29866569,
+    "remaining_tokens": 133431,
+    "request_count": 2878
+  }
+}

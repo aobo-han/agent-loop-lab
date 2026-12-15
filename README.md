@@ -152,9 +152,14 @@ python examples/score_research_evals.py --experiment-dir artifacts/research-eval
 
 The dry run makes no gateway call. The live command requires configured
 credentials; its checkpoint is resumable, and scoring keeps the first dispatched
-attempt as the scored attempt. See [V0.12 research notes](docs/RESEARCH_V012.md)
-for the extra-long command, accounting, clustered statistics, citations, and
-pending results.
+attempt as the scored attempt. Primary collection is closed: the main run is
+complete, while the long run is budget-limited. Main observed all 1,440 planned
+tasks; long observed 1,150 of 1,152. Strict first-attempt success was 342/360
+full, 130/360 recent, 341/360 query_evidence, and 0/360 no_context in main; long
+was 273/286, 54/288, 275/288, and 0/288, respectively. See [V0.12 research
+notes](docs/RESEARCH_V012.md) and the [experiment data
+index](docs/experiments/v012-2026-12-15/README.md) for case-clustered intervals,
+pass^k, token diagnostics, limitations, and artifacts.
 
 ## Run the HTTP API
 

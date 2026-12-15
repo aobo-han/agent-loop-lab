@@ -1,0 +1,17 @@
+{
+  "observed_at_utc": "2026-12-15T15:23:49.199461+00:00",
+  "scope": "shared credential global gateway counter; overlapping per-run deltas are not summed",
+  "base_url": "http://192.168.0.202:18080/v1",
+  "quota": {
+    "status": "active",
+    "quota_tokens": 30000000,
+    "used_tokens": 29887756,
+    "remaining_tokens": 112244,
+    "request_count": 2879
+  },
+  "recorded_start_used_tokens": 114529,
+  "global_counter_delta_since_recorded_start": 29773227,
+  "quota_use_fraction": 0.9962585333333334,
+  "missing_attempt_usage_is_zero_charge": false,
+  "reasoning_tokens_already_included_in_completion_tokens": true
+}
