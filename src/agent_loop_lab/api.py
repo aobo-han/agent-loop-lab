@@ -6,6 +6,7 @@ from dataclasses import asdict
 from hashlib import sha256
 import inspect
 import json
+import math
 import os
 from datetime import datetime
 from typing import Any, Callable
@@ -37,7 +38,7 @@ from .long_term_memory import (
     SQLiteLongTermMemoryStore,
 )
 from .models import Message
-from .openai_model import AsyncOpenAIResponsesModel
+from .model_factory import async_model_from_env, model_api_from_env
 from .tools import build_default_registry
 
 
@@ -128,11 +129,11 @@ def create_app(
     journal = request_journal or InMemoryRequestJournal()
     session_coordinator = coordinator or SessionCoordinator()
     long_term_store = memory_store or InMemoryLongTermMemoryStore()
-    app = FastAPI(title="agent-loop-lab", version="0.10.0")
+    app = FastAPI(title="agent-loop-lab", version="0.11.0")
 
     @app.get("/health")
     def health() -> dict[str, str]:
-        return {"status": "ok", "version": "0.10.0"}
+        return {"status": "ok", "version": "0.11.0"}
 
     @app.post("/v1/chat", response_model=ChatResponse)
     async def chat(request: ChatRequest) -> ChatResponse:
@@ -353,9 +354,14 @@ def _save_snapshot(
 
 
 def _default_agent_factory() -> AsyncAgent:
+    default_timeout = "120" if model_api_from_env() == "chat_completions" else "30"
+    timeout = float(os.getenv("AGENT_MODEL_TIMEOUT_SECONDS", default_timeout))
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("AGENT_MODEL_TIMEOUT_SECONDS must be finite and positive")
     return AsyncAgent(
-        AsyncOpenAIResponsesModel.from_env(),
+        async_model_from_env(),
         build_default_registry(),
+        model_timeout_seconds=timeout,
         context_manager=ContextManager(ContextBudget()),
     )
 

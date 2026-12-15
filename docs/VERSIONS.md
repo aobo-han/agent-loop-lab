@@ -1,4 +1,4 @@
-# From V0.1 to V0.10
+# From V0.1 to V0.11
 
 Read this file beside the code. Each version answers one question that the previous
 version cannot answer.
@@ -167,3 +167,33 @@ The API supports explicit create, list/search, and delete operations. When
 `AGENT_DB_PATH` is set, conversation events, idempotency records, and memories all
 survive restarts in SQLite. Keyword retrieval is intentionally inspectable; vector
 search and model-driven memory extraction remain future layers.
+
+## V0.11: can a different wire protocol run the same agent?
+
+Added `chat_model.py`, `model_factory.py`, `gateway_usage.py`, and
+`examples/minimax_demo.py`. `AGENT_MODEL_API` selects Responses or Chat
+Completions without changing `Agent`, `AsyncAgent`, or the tool handlers.
+
+```text
+local tool schema -> Chat function wrapper
+model tool_calls -> ToolCall(s) -> guarded execution
+local observations -> role=tool + tool_call_id -> model final content
+response usage -> per-instance accounting
+relay /token/usage -> shared-token quota snapshot
+```
+
+The adapters support synchronous and asynchronous runs, reject malformed calls
+and truncated/empty answers, retain structured tool failures, and discard private
+reasoning text. Reasoning tokens are reported separately but never double-counted.
+Chat requests have no explicit output-token cap and no automatic SDK retries.
+
+The optional MiniMax experiment checks actual tool observations as well as final
+answers. It records latency, model call count, batch sizes, and token usage while
+keeping credentials and reasoning out of the report. Offline regression tests
+use fake clients. The relay's free quota endpoint is deliberately separate from
+the generic adapter because it is not part of the OpenAI protocol.
+
+Limits: no streaming or global RPM/concurrency limiter, and local usage cannot
+account for a charged request whose response was lost. Local interleaved
+call/result history has no original batch marker; replay preserves causal order
+instead of guessing which calls came from the same model turn.
