@@ -1,0 +1,207 @@
+{
+  "planned_count": 32,
+  "observed_count": 32,
+  "unobserved_count": 0,
+  "complete_paired_cases": 8,
+  "complete_case_ids": [
+    "correction-20261215-0010",
+    "correction-20261215-0050",
+    "lookup-20261215-0000",
+    "lookup-20261215-0028",
+    "multi_fact-20261215-0005",
+    "multi_fact-20261215-0033",
+    "structured_record-20261215-0015",
+    "structured_record-20261215-0071"
+  ],
+  "incomplete_cases": 0,
+  "strategies": {
+    "full": {
+      "observed": 8,
+      "passed": 8,
+      "success_rate": 1.0,
+      "family_macro": 1.0,
+      "by_family": {
+        "correction": {
+          "observed": 2,
+          "success_rate": 1.0
+        },
+        "lookup": {
+          "observed": 2,
+          "success_rate": 1.0
+        },
+        "multi_fact": {
+          "observed": 2,
+          "success_rate": 1.0
+        },
+        "structured_record": {
+          "observed": 2,
+          "success_rate": 1.0
+        }
+      },
+      "complete_case_success_rate": 1.0,
+      "complete_case_ci95": [
+        1.0,
+        1.0
+      ],
+      "pass_k": {
+        "1": 1.0
+      },
+      "mean_field_accuracy": 1.0,
+      "mean_evidence_retention": 1.0,
+      "stale_answers": 0,
+      "transport_failures": 0
+    },
+    "recent": {
+      "observed": 8,
+      "passed": 3,
+      "success_rate": 0.375,
+      "family_macro": 0.375,
+      "by_family": {
+        "correction": {
+          "observed": 2,
+          "success_rate": 0.5
+        },
+        "lookup": {
+          "observed": 2,
+          "success_rate": 0.5
+        },
+        "multi_fact": {
+          "observed": 2,
+          "success_rate": 0.5
+        },
+        "structured_record": {
+          "observed": 2,
+          "success_rate": 0.0
+        }
+      },
+      "complete_case_success_rate": 0.375,
+      "complete_case_ci95": [
+        0.125,
+        0.75
+      ],
+      "pass_k": {
+        "1": 0.375
+      },
+      "mean_field_accuracy": 0.375,
+      "mean_evidence_retention": 0.375,
+      "stale_answers": 0,
+      "transport_failures": 0
+    },
+    "query_evidence": {
+      "observed": 8,
+      "passed": 6,
+      "success_rate": 0.75,
+      "family_macro": 0.75,
+      "by_family": {
+        "correction": {
+          "observed": 2,
+          "success_rate": 1.0
+        },
+        "lookup": {
+          "observed": 2,
+          "success_rate": 1.0
+        },
+        "multi_fact": {
+          "observed": 2,
+          "success_rate": 1.0
+        },
+        "structured_record": {
+          "observed": 2,
+          "success_rate": 0.0
+        }
+      },
+      "complete_case_success_rate": 0.75,
+      "complete_case_ci95": [
+        0.5,
+        1.0
+      ],
+      "pass_k": {
+        "1": 0.75
+      },
+      "mean_field_accuracy": 0.75,
+      "mean_evidence_retention": 0.75,
+      "stale_answers": 0,
+      "transport_failures": 0
+    },
+    "no_context": {
+      "observed": 8,
+      "passed": 0,
+      "success_rate": 0.0,
+      "family_macro": 0.0,
+      "by_family": {
+        "correction": {
+          "observed": 2,
+          "success_rate": 0.0
+        },
+        "lookup": {
+          "observed": 2,
+          "success_rate": 0.0
+        },
+        "multi_fact": {
+          "observed": 2,
+          "success_rate": 0.0
+        },
+        "structured_record": {
+          "observed": 2,
+          "success_rate": 0.0
+        }
+      },
+      "complete_case_success_rate": 0.0,
+      "complete_case_ci95": [
+        0.0,
+        0.0
+      ],
+      "pass_k": {
+        "1": 0.0
+      },
+      "mean_field_accuracy": 0.0,
+      "mean_evidence_retention": 0.0,
+      "stale_answers": 0,
+      "transport_failures": 0
+    }
+  },
+  "paired_differences": {
+    "full_minus_recent": {
+      "mean": 0.625,
+      "ci95": [
+        0.25,
+        0.875
+      ]
+    },
+    "query_evidence_minus_recent": {
+      "mean": 0.375,
+      "ci95": [
+        0.0,
+        0.75
+      ]
+    },
+    "no_context_minus_recent": {
+      "mean": -0.375,
+      "ci95": [
+        -0.75,
+        -0.125
+      ]
+    }
+  },
+  "benchmark": "agent-loop-lab synthetic context evaluation",
+  "reproduces_published_benchmark": false,
+  "seed": 20261215,
+  "checkpoint_diagnostics": {
+    "attempt_policy": "first dispatched attempt per task; retries never replace it",
+    "planned_tasks": 32,
+    "dispatched_tasks": 32,
+    "undispatched_tasks": 0,
+    "attempts": 32,
+    "additional_attempts": 0,
+    "unfinished_attempts": 0,
+    "failed_or_unknown_attempts": 0,
+    "reported_usage_all_attempts": {
+      "prompt_tokens": 50285,
+      "completion_tokens": 4400,
+      "total_tokens": 54685,
+      "reasoning_tokens": 3720
+    },
+    "attempts_missing_total_usage": 0,
+    "ignored_unplanned_task_ids": []
+  }
+}
