@@ -643,6 +643,12 @@ async def run_research(
                 if not admitted:
                     continue
                 await rate.acquire()
+                async with gate:
+                    if stop_reason is not None:
+                        active_reservations.pop(task.task_id, None)
+                        capacity_changed.set()
+                        emit("task_skipped", task_id=task.task_id, reason=stop_reason)
+                        continue
                 attempt_id = uuid4().hex
                 fingerprint = task.fingerprint(config)
                 checkpoint.append("attempt_started", task_id=task.task_id, kind=task.kind, attempt_id=attempt_id,

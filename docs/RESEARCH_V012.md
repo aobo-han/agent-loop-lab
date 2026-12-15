@@ -100,12 +100,14 @@ uses only cases complete across the compared strategies and does not impute a
 missing cell.
 
 The case is the statistical cluster. Repeats are nested within cases rather
-than treated as independent cases. Strategy summaries and paired differences
-are formed at case level, and bootstrap intervals resample case clusters
-(default 2,000 samples with the manifest seed). Reports retain planned,
-observed, and unobserved counts, complete paired cases, family results,
-field/evidence measures, stale answers, transport failures, `pass_k`, and
-attempt/usage diagnostics.
+than treated as independent cases. Complete-case success rates, `pass_k`
+estimates, and paired differences are formed at case level, and bootstrap
+intervals resample case clusters (default 2,000 samples with the manifest
+seed). Observed counts and success rates, family summaries, field/evidence
+means, stale-answer counts, and transport-failure counts remain run-level
+descriptive statistics. Reports retain planned, observed, and unobserved
+counts, complete paired cases, family results, field/evidence measures,
+stale answers, transport failures, `pass_k`, and attempt/usage diagnostics.
 
 ## Exploratory pilot and pending runs
 
