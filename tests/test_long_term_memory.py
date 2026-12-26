@@ -64,6 +64,19 @@ class LongTermMemoryStoreTests(unittest.TestCase):
 
         self.assertEqual([record.content for record in results], ["Learn Python agents"])
 
+    def test_unicode_search_filters_both_stores_and_keeps_listing_separate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            stores = (InMemoryLongTermMemoryStore(), SQLiteLongTermMemoryStore(Path(directory) / "memory.db"))
+            for store in stores:
+                with self.subTest(store=type(store).__name__):
+                    match = store.remember(MemoryRecord("one", "goal", "Изучать графы"))
+                    other = store.remember(MemoryRecord("one", "goal", "Learn Python"))
+
+                    self.assertEqual(store.search("one", "ГРАФЫ"), (match,))
+                    self.assertEqual(store.search("one", "кошки"), ())
+                    self.assertEqual(store.search("one", "学习Python"), (other,))
+                    self.assertEqual(len(store.list("one")), 2)
+
     def test_same_memory_id_can_be_used_by_different_owners(self) -> None:
         store = InMemoryLongTermMemoryStore()
         store.remember(MemoryRecord("one", "fact", "one", memory_id="shared"))
@@ -106,6 +119,13 @@ class MemoryApiTests(unittest.TestCase):
             memory_store=self.memories,
         )
         self.client = TestClient(app)
+
+    def test_punctuation_does_not_inject_unrelated_memories(self) -> None:
+        self.memories.remember(MemoryRecord("demo", "goal", "Learn Python"))
+        chat = self.client.post("/v1/chat", json={"session_id": "demo", "message": "???"})
+
+        self.assertEqual(chat.status_code, 200)
+        self.assertEqual(chat.json()["answer"], "none")
 
     def test_memory_can_be_created_recalled_listed_and_deleted(self) -> None:
         created = self.client.post(

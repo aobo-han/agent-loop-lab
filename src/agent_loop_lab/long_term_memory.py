@@ -369,14 +369,16 @@ def _rank(
         and _parse_timestamp(record.valid_from or record.created_at) <= now
         and (record.expires_at is None or _parse_timestamp(record.expires_at) > now)
     ]
-    terms = set(re.findall(r"[a-z0-9_]+|[\u4e00-\u9fff]", query.casefold()))
+    # Keep individual Han characters searchable alongside Unicode words.
+    spaced = re.sub(r"([\u4e00-\u9fff])", r" \1 ", query.casefold())
+    terms = set(re.findall(r"\w+", spaced))
 
     def score(record: MemoryRecord) -> tuple[float, datetime, str]:
         haystack = f"{record.category} {record.content}".casefold()
         matches = sum(term in haystack for term in terms)
         return (matches * record.confidence, _parse_timestamp(record.created_at), record.memory_id)
 
-    if terms:
+    if query.strip():
         live = [record for record in live if score(record)[0] > 0]
     live.sort(key=score, reverse=True)
     return tuple(live[:limit])
