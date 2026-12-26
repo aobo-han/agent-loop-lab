@@ -77,18 +77,19 @@ their original order.
 
 ## Run with MiniMax-M4 (V0.11)
 
-Install `.[api,dev]` above, or `.[openai]` for just the live examples. Configure the
-campus/LAN gateway in PowerShell (the `.env.example` file is a reference, not an
-automatically loaded secrets file):
+Install `.[api,dev]` above, or `.[openai]` for just the live examples. Replace
+the placeholder below with the HTTPS base URL supplied by your trusted provider
+before entering a key. This demo requires both Chat Completions and the relay's
+`/token/usage` extension. The `.env.example` file is not loaded automatically.
 
 ```powershell
-$env:OPENAI_BASE_URL = "http://10.219.177.125:18080/v1"
+$env:OPENAI_BASE_URL = "https://gateway.example.invalid/v1"
 $env:OPENAI_MODEL = "MiniMax-M4"
 $env:AGENT_MODEL_API = "chat_completions"
 # PowerShell 7: hidden input, so the key is not embedded in shell history.
 $env:OPENAI_API_KEY = Read-Host "MiniMax API key" -MaskInput
 
-# Free gateway quota query; no model call.
+# Query the configured gateway over the network; no model call.
 python examples/minimax_demo.py --usage-only
 # One calculator round trip (normally two model calls).
 python examples/minimax_demo.py
@@ -96,9 +97,8 @@ python examples/minimax_demo.py
 python examples/minimax_demo.py --case all --output artifacts/minimax-report.json
 ```
 
-On the relay machine itself, use `http://127.0.0.1:18080/v1`. The private campus
-address must be reachable from the machine running Python. On Bash, use `export`
-instead of PowerShell's `$env:` assignments.
+If you run your own relay locally on port 18080, use `http://127.0.0.1:18080/v1`.
+On Bash, use `export` instead of PowerShell's `$env:` assignments.
 
 The new synchronous and asynchronous adapters translate function schemas and
 preserve tool-call IDs and structured results. They read public `content` and
@@ -118,8 +118,9 @@ already included in completion tokens. Missing usage fields are recorded as zero
 the authority for the shared token's remaining quota. It is a relay extension,
 not a standard OpenAI endpoint.
 
-The supplied gateway has a 10,000,000-token quota, a 60 RPM limit, and at most
-8 concurrent requests. Exhaustion permanently destroys the token. The experiment
+The initial V0.11 experiment used a relay with a 10,000,000-token quota, a
+60 RPM limit and at most 8 concurrent requests. Exhausting that quota would
+permanently disable the token. Your provider's limits may differ. The experiment
 runs cases sequentially with at most 3 model steps and 4 tool calls per case;
 it checks quota before starting but does not reserve tokens or implement a global
 rate limiter. Avoid launching many experiments with the same key at once.

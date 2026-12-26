@@ -9,11 +9,12 @@ V0.11 验证的问题是：保留现有 agent loop、工具校验、执行预算
 
 ## 复现
 
-在能访问校园网/局域网网关的机器上执行：
+输入密钥前，请把下方占位地址替换为可信服务商提供的 HTTPS 接口地址。
+这个实验脚本需要网关同时支持 Chat Completions 和 `/token/usage` 配额查询扩展。
 
 ```powershell
 python -m pip install -e ".[api,dev]"
-$env:OPENAI_BASE_URL = "http://10.219.177.125:18080/v1"
+$env:OPENAI_BASE_URL = "https://gateway.example.invalid/v1"
 $env:OPENAI_MODEL = "MiniMax-M4"
 $env:AGENT_MODEL_API = "chat_completions"
 # PowerShell 7；输入内容不显示，也不会作为命令写入历史。
@@ -23,11 +24,11 @@ python examples/minimax_demo.py --usage-only
 python examples/minimax_demo.py --case all --output artifacts/minimax-report.json
 ```
 
-中转机本机可改为 `http://127.0.0.1:18080/v1`。配置文件示例不自动加载，
+如果你在本机 18080 端口运行自己的中转服务，可改为 `http://127.0.0.1:18080/v1`。配置文件示例不自动加载，
 必须设置环境变量。项目不附带实际密钥，生成的本地报告默认位于 Git 忽略的
 `artifacts/` 目录；`--output` 可另行指定路径。
 
-`--usage-only` 仅调用免费的 `/v1/token/usage`；不带参数默认只跑计算器案例。
+`--usage-only` 仅联网查询 `/v1/token/usage`，不调用模型；不带参数默认只跑计算器案例。
 `--case all` 顺序运行三个案例，每个最多 3 次模型请求、4 次工具执行。
 每次模型调用超时为 120 秒，案例墙钟预算为 180 秒。沿用现有 loop 的预算检查：
 墙钟预算在步骤边界检查，正在运行的步骤仍受各自超时约束。
@@ -91,8 +92,9 @@ FastAPI 适配器选择、非法输出、用量统计、配额查询和评分规
 
 ## 配额与错误处理
 
-此令牌只允许 MiniMax-M4，总额度 1,000 万 Token；网关限制为 60 RPM、最大并发 8，
-耗尽后永久销毁。脚本在运行前检查额度，但不预留额度、不做跨进程限流。
+首轮 V0.11 实验的令牌只允许 MiniMax-M4，总额度 1,000 万 Token；当时网关限制为
+60 RPM、最大并发 8，令牌耗尽后永久销毁。实际限制以你的服务商为准。
+脚本在运行前检查额度，但不预留额度、不做跨进程限流。
 请避免多个程序同时大量使用同一令牌。
 
 | 状态 | 常见原因 | 操作 |
