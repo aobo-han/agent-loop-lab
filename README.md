@@ -1,8 +1,9 @@
 # agent-loop-lab
 
 A small Python agent loop that grows in visible layers from a deterministic V0.1
-learning scaffold to a guarded V0.11 service with durable memory and real
-OpenAI-compatible Chat Completions experiments, including MiniMax-M4.
+learning scaffold to a guarded V0.12 service with durable, revisable memory,
+payload-aware context selection, and real OpenAI-compatible Chat Completions
+experiments, including MiniMax-M4.
 
 The original loop is still the center of the project:
 
@@ -30,6 +31,7 @@ user message
 | V0.9 | parallel tool batches, approvals, and run budgets | bounded cost and controlled side effects |
 | V0.10 | structured long-term memory and retrieval | relevant recall, expiry, provenance, and deletion |
 | V0.11 | Chat Completions, MiniMax-M4 experiments, and token accounting | protocol isolation, tool round trips, and observable usage |
+| V0.12 | payload-aware context, temporal memory revisions, and synthetic research evals | bounded evidence selection, versioned correction history, and first-attempt scoring |
 
 See [docs/VERSIONS.md](docs/VERSIONS.md) for the code path and trade-offs of each
 layer. This is still a learning project rather than a production framework.
@@ -113,14 +115,13 @@ two-tool case records whether the model requested a batch; it accepts sequential
 calls too. These are small integration probes, not a model-quality benchmark.
 
 `prompt_tokens + completion_tokens` gives the usual total; `reasoning_tokens` is
-already included in completion tokens. Missing usage fields are recorded as zero
-(unknown), not proof of a free request. The gateway's `/token/usage` endpoint is
+already included in completion tokens. Raw checkpoint records keep missing usage as `null`/unknown. Summary aggregation contributes zero for missing numeric usage, which is not evidence of zero charge. An incomplete, zero-only usage payload for a failed attempt is treated as unknown. The gateway's `/token/usage` endpoint is
 the authority for the shared token's remaining quota. It is a relay extension,
 not a standard OpenAI endpoint.
 
-The initial V0.11 experiment used a relay with a 10,000,000-token quota, a
-60 RPM limit and at most 8 concurrent requests. Exhausting that quota would
-permanently disable the token. Your provider's limits may differ. The experiment
+The recorded relay quota was 10,000,000 tokens for V0.11 and increased to
+30,000,000 for V0.12. The relay allowed 60 RPM and 8 concurrent requests.
+Exhausting that quota would disable the token. Check your provider's limits. This demo
 runs cases sequentially with at most 3 model steps and 4 tool calls per case;
 it checks quota before starting but does not reserve tokens or implement a global
 rate limiter. Avoid launching many experiments with the same key at once.
@@ -128,6 +129,48 @@ rate limiter. Avoid launching many experiments with the same key at once.
 See [the MiniMax experiment notes (中文)](docs/MINIMAX_M4.md) for protocol details,
 error handling, and validation evidence. The original offline examples and CI
 remain network-free.
+
+## V0.12 context, memory revisions, and research
+
+`AGENT_CONTEXT_STRATEGY` selects `recent` (the default) or opt-in `evidence`.
+The approximate context budget accounts for supplied tool-call metadata and
+structured observations, protects system/developer messages and the latest user
+message, and can retain complete query-ranked structured records with JSON
+Pointer provenance in evidence mode. `source_indices` are relative to each
+`ContextManager.build()` input. The estimate omits caller-injected instructions
+and adapter/provider framing costs and is not a hard cap on billed tokens.
+
+Memory corrections use versioned temporal revisions: a revision amends the predecessor's expiry, and records can be deleted or evicted. See
+[docs/MEMORY_REVISIONS.md](docs/MEMORY_REVISIONS.md).
+
+To [verify the published results offline](docs/experiments/v012-2026-12-15/README.md#offline-check),
+rebuild the requests and rescore the saved answers. No API key is needed.
+
+To start a **new** synthetic evaluation, build and validate the manifest locally:
+
+```bash
+python examples/build_research_evals.py --count 120 --seed 20261216 --repeats 3 --output-dir artifacts/research-evals
+python examples/run_research.py --manifest artifacts/research-evals/runner-manifest.json --checkpoint artifacts/research-evals/checkpoint.jsonl --dry-run
+```
+
+Only run the following commands if you intend to use the configured model gateway
+and spend quota on new requests:
+
+```bash
+python examples/run_research.py --manifest artifacts/research-evals/runner-manifest.json --checkpoint artifacts/research-evals/checkpoint.jsonl
+python examples/score_research_evals.py --experiment-dir artifacts/research-evals --checkpoint artifacts/research-evals/checkpoint.jsonl
+```
+
+The dry run makes no gateway call. The live command requires configured
+credentials; its checkpoint is resumable, and scoring keeps the first dispatched
+attempt as the scored attempt. Primary collection is closed: the main run is
+complete, while the long run is budget-limited. Main observed all 1,440 planned
+tasks; long observed 1,150 of 1,152. Strict first-attempt success was 342/360
+full, 130/360 recent, 341/360 query_evidence, and 0/360 no_context in main; long
+was 273/286, 54/288, 275/288, and 0/288, respectively. See [V0.12 research
+notes](docs/RESEARCH_V012.md) and the [experiment data
+index](docs/experiments/v012-2026-12-15/README.md) for case-clustered intervals,
+pass^k, token diagnostics, limitations, and artifacts.
 
 ## Run the HTTP API
 
@@ -166,12 +209,15 @@ Endpoints:
 - `DELETE /v1/sessions/{session_id}`
 - `POST /v1/sessions/{session_id}/memories`
 - `GET /v1/sessions/{session_id}/memories`
+- `GET /v1/sessions/{session_id}/memories/{memory_id}`
+- `POST /v1/sessions/{session_id}/memories/{memory_id}/revisions`
 - `DELETE /v1/sessions/{session_id}/memories/{memory_id}`
 
 Set `AGENT_DB_PATH` to use one SQLite database for append-only conversation events,
 request idempotency records, and long-term memories. Without it, both stores are
-process-local. Long-term memories are added explicitly, retrieved by owner and
-query, and injected into a separate bounded context section.
+process-local. Long-term memories are added explicitly, revised as versioned temporal
+versions, retrieved by owner and query, and injected into a separate bounded
+context section.
 
 ### Retrying and resetting a chat
 

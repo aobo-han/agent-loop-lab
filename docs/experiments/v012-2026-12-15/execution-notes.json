@@ -1,0 +1,50 @@
+{
+  "model": "MiniMax-M4",
+  "task_origin_used_tokens": 114529,
+  "gateway_quota_tokens": 30000000,
+  "primary_request_settings": {
+    "max_tokens": 16384,
+    "timeout_seconds": 900,
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    },
+    "sampling_parameters": "provider defaults; temperature, top_p, seed not explicitly set"
+  },
+  "network_transition": {
+    "old_base_url": "http://10.219.177.125:18080/v1",
+    "new_base_url": "http://192.168.0.202:18080/v1",
+    "new_endpoint_verified_at_utc": "2026-12-15T14:08:01.863764+00:00",
+    "used_tokens_at_last_old_endpoint_snapshot": 9526597,
+    "used_tokens_at_new_endpoint_snapshot": 9526597,
+    "same_supplied_credential": true,
+    "backend_identity_independently_attested": false,
+    "reason": "User supplied changed LAN gateway address after connection failures"
+  },
+  "primary_attempt_policy": "First dispatched attempt is scored; failures and unknown-charge attempts are retained. Continuation manifests exclude every previously started task ID.",
+  "token_accounting_policy": "Global gateway snapshots are authoritative; overlapping per-run gateway_used_delta fields are never summed. Missing attempt usage remains unknown.",
+  "validation": {
+    "offline_unit_tests_passed": 247,
+    "deterministic_evals_passed": 3,
+    "deterministic_evals_total": 3,
+    "dispatch_regression_probe": {
+      "method": "remove only stop recheck in an isolated Python process, without changing source files",
+      "tests_run": 3,
+      "expected_failures_observed": 2,
+      "errors": 0
+    },
+    "live_minimax_smoke": {
+      "passed": 3,
+      "total": 3,
+      "received_tokens": 3062,
+      "report": "live-smoke.json",
+      "model": "MiniMax-M4"
+    }
+  },
+  "limitations": [
+    "Unfixed provider sampling limits interpretation of repeat independence and pass^k.",
+    "Evidence retention measures the frozen request payload, not confirmed receipt by the model.",
+    "Published-paper benchmark scores were not reproduced.",
+    "Address changed during the experiment; checkpoints do not bind base_url into task fingerprints."
+  ]
+}
