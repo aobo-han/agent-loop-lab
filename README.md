@@ -177,8 +177,11 @@ query, and injected into a separate bounded context section.
 Send the same `session_id`, `request_id`, message and reset flag to replay a
 completed turn. Reusing the key with different input returns HTTP 409. Use a
 new key for `reset: true`: the agent sees empty history, and a successful
-commit replaces prior messages and replay keys. A failed run keeps the prior
-session. DELETE clears both messages and replay keys; neither operation
+commit replaces prior messages and replay keys. A reset only commits on
+`stop_reason=final_answer`. An incomplete run (including a model error, timeout
+or exhausted budget) keeps the prior session and leaves the reset key available
+for retry, even if the HTTP response is 200. DELETE clears both messages and
+replay keys; neither operation
 deletes separately managed long-term memories.
 
 SQLite stores each turn and its replay response in one short transaction.
