@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from agent_loop_lab import Agent, Message, ModelResponse, build_default_registry
 from agent_loop_lab.api import create_app
+from agent_loop_lab.async_agent import AsyncAgent
 from agent_loop_lab.coordination import SQLiteRequestJournal
 from agent_loop_lab.memory import InMemoryConversationStore, SQLiteConversationStore
 
@@ -92,6 +93,38 @@ class TurnTests(unittest.TestCase):
         with self.client(model=Interrupted()) as client:
             self.assertEqual(client.post("/v1/chat", json=self.payload).status_code, 409)
             self.assertEqual(client.get("/v1/sessions/s").json()["messages"], [])
+
+    def test_incomplete_async_reset_preserves_replay_and_allows_retry_after_restart(self):
+        class Incomplete:
+            async def respond(self, messages, tools):
+                if failure is not None:
+                    raise failure("provider details")
+                return ModelResponse.call("calculator", {"expression": "2 + 2"})
+
+        for failure, reason in ((RuntimeError, "model_error"),
+                                (TimeoutError, "model_timeout"),
+                                (None, "max_steps")):
+            with self.subTest(reason=reason):
+                payload = dict(self.payload, session_id=reason)
+                reset = dict(payload, request_id="reset", message="new", reset=True)
+                with self.client() as client:
+                    original = client.post("/v1/chat", json=payload).json()
+                app = create_app(
+                    lambda: AsyncAgent(Incomplete(), build_default_registry(), max_steps=1),
+                    store=SQLiteConversationStore(self.path),
+                )
+                with TestClient(app) as client:
+                    failed = client.post("/v1/chat", json=reset)
+                    self.assertEqual(failed.json()["stop_reason"], reason)
+                    self.assertEqual(failed.json()["retained_messages"], 2)
+                    self.assertNotIn("provider details", failed.text)
+                with self.client() as client:
+                    self.assertEqual(client.post("/v1/chat", json=payload).json(), original)
+                    history = client.get(f"/v1/sessions/{reason}").json()["messages"]
+                    self.assertEqual([m["content"] for m in history], ["hello", "seen=1"])
+                    recovered = client.post("/v1/chat", json=reset).json()
+                    self.assertEqual(recovered["stop_reason"], "final_answer")
+                    self.assertEqual(client.post("/v1/chat", json=reset).json(), recovered)
 
     def test_append_reads_history_only_once(self):
         class Measured(SQLiteConversationStore):

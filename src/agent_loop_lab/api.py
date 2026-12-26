@@ -176,8 +176,6 @@ def create_app(
                 return ChatResponse.model_validate(cached["response"])
 
             snapshot = _load_snapshot(conversation_store, request.session_id)
-            if request.reset:
-                snapshot = ConversationSnapshot((), snapshot.version)
             memories = long_term_store.search(
                 request.session_id,
                 request.message,
@@ -199,7 +197,7 @@ def create_app(
                 try:
                     pending_run: Any = agent.run(
                         request.message,
-                        history=snapshot.messages,
+                        history=() if request.reset else snapshot.messages,
                         memories=tuple(memory.render() for memory in memories),
                     )
                     run: AgentRun = (
@@ -404,6 +402,16 @@ def _commit_turn(
     run: AgentRun,
 ) -> ChatResponse:
     session_id = request.session_id
+    # Async failures and exhausted budgets return a run rather than raising.
+    # Do not discard a usable conversation or cache an incomplete reset.
+    if request.reset and run.stop_reason != "final_answer":
+        return ChatResponse(
+            session_id=session_id, request_id=request_id, run_id=run.run_id,
+            answer=run.answer, stop_reason=run.stop_reason, steps=run.steps,
+            retained_messages=len(snapshot.messages),
+        )
+    if request.reset:
+        snapshot = ConversationSnapshot((), snapshot.version)
     if isinstance(store, SQLiteConversationStore):
         if run.messages[:len(snapshot.messages)] != snapshot.messages:
             raise ValueError("run must extend the session snapshot")
