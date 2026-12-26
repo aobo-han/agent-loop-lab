@@ -1,4 +1,4 @@
-"""Bounded in-memory conversation storage for the HTTP layer."""
+"""Bounded in-memory history and versioned SQLite conversation events."""
 
 from __future__ import annotations
 
@@ -10,8 +10,9 @@ from pathlib import Path
 import re
 import sqlite3
 from threading import RLock
-from typing import Iterator, Protocol, Sequence
+from typing import Iterator, Mapping, Protocol, Sequence
 
+from .coordination import SQLiteRequestJournal
 from .models import Message, ToolCall, ToolError, ToolResult
 
 
@@ -134,6 +135,7 @@ class SQLiteConversationStore:
     def __init__(self, path: str | Path) -> None:
         self._path = str(path)
         self._initialize()
+        self.journal = SQLiteRequestJournal(path)
 
     def load(self, session_id: str) -> tuple[Message, ...]:
         return self.load_snapshot(session_id).messages
@@ -141,6 +143,7 @@ class SQLiteConversationStore:
     def load_snapshot(self, session_id: str) -> ConversationSnapshot:
         InMemoryConversationStore._validate_session_id(session_id)
         with self._connect() as connection:
+            connection.execute("BEGIN")
             version_row = connection.execute(
                 "SELECT version FROM sessions WHERE session_id = ?",
                 (session_id,),
@@ -177,61 +180,78 @@ class SQLiteConversationStore:
     ) -> int:
         InMemoryConversationStore._validate_session_id(session_id)
         incoming = tuple(messages)
-        with self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            version_row = connection.execute(
-                "SELECT version FROM sessions WHERE session_id = ?",
+        with self._write(session_id, expected_version) as db:
+            rows = db.execute(
+                "SELECT payload_json FROM conversation_events WHERE session_id = ? ORDER BY sequence",
                 (session_id,),
-            ).fetchone()
-            current_version = int(version_row[0]) if version_row else 0
-            if current_version != expected_version:
-                raise ConversationConflictError(
-                    f"session version changed from {expected_version} to {current_version}"
-                )
-            rows = connection.execute(
-                """
-                SELECT payload_json FROM conversation_events
-                WHERE session_id = ? ORDER BY sequence
-                """,
-                (session_id,),
-            ).fetchall()
+            )
             existing = tuple(self._decode_message(row[0]) for row in rows)
             if incoming[: len(existing)] != existing:
                 raise ValueError("messages must extend the persisted session history")
-            new_messages = incoming[len(existing) :]
-            row = connection.execute(
-                "SELECT COALESCE(MAX(sequence), 0) FROM conversation_events WHERE session_id = ?",
-                (session_id,),
-            ).fetchone()
-            sequence = int(row[0])
-            for message in new_messages:
-                sequence += 1
-                connection.execute(
-                    """
-                    INSERT INTO conversation_events(session_id, sequence, event_type, payload_json)
-                    VALUES (?, ?, 'message', ?)
-                    """,
-                    (session_id, sequence, self._encode_message(message)),
-                )
-            next_version = current_version + 1
-            connection.execute(
-                """
-                INSERT INTO sessions(session_id, version) VALUES (?, ?)
-                ON CONFLICT(session_id) DO UPDATE SET version = excluded.version
-                """,
-                (session_id, next_version),
-            )
-        return next_version
+            self._append(db, session_id, len(existing), incoming[len(existing):])
+        return expected_version + 1
+
+    def commit_turn(
+        self,
+        session_id: str,
+        snapshot: ConversationSnapshot,
+        delta: Sequence[Message],
+        *,
+        reset: bool,
+        journal: SQLiteRequestJournal,
+        request_id: str,
+        result: Mapping[str, object],
+    ) -> None:
+        """Persist a turn and its replay response together, never during inference."""
+        InMemoryConversationStore._validate_session_id(session_id)
+        with self._write(session_id, snapshot.version) as db:
+            # Another worker could have finished between cache lookup and snapshot.
+            if journal.get(session_id, request_id, connection=db) is not None:
+                raise ConversationConflictError("request already completed; retry for replay")
+            if reset:
+                db.execute("DELETE FROM conversation_events WHERE session_id = ?", (session_id,))
+                journal.clear(session_id, connection=db)
+            self._append(db, session_id, 0 if reset else len(snapshot.messages), delta)
+            journal.put(session_id, request_id, result, connection=db)
+
+    def _append(
+        self, db: sqlite3.Connection, session_id: str, offset: int, delta: Sequence[Message]
+    ) -> None:
+        db.executemany(
+            """INSERT INTO conversation_events(session_id, sequence, event_type, payload_json)
+               VALUES (?, ?, 'message', ?)""",
+            ((session_id, number, self._encode_message(msg))
+             for number, msg in enumerate(delta, start=offset + 1)),
+        )
 
     def clear(self, session_id: str) -> bool:
         InMemoryConversationStore._validate_session_id(session_id)
-        with self._connect() as connection:
-            cursor = connection.execute(
-                "DELETE FROM conversation_events WHERE session_id = ?",
-                (session_id,),
-            )
-            connection.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+        # Keep a version fence even for an initial turn that is still in flight.
+        with self._write(session_id) as db:
+            cursor = db.execute("DELETE FROM conversation_events WHERE session_id = ?", (session_id,))
+            self.journal.clear(session_id, connection=db)
         return cursor.rowcount > 0
+
+    @contextmanager
+    def _write(
+        self, session_id: str, expected_version: int | None = None
+    ) -> Iterator[sqlite3.Connection]:
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT version FROM sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+            version = int(row[0]) if row else 0
+            if expected_version is not None and version != expected_version:
+                raise ConversationConflictError(
+                    f"session version changed from {expected_version} to {version}"
+                )
+            yield db
+            db.execute(
+                """INSERT INTO sessions(session_id, version) VALUES (?, ?)
+                   ON CONFLICT(session_id) DO UPDATE SET version = excluded.version""",
+                (session_id, version + 1),
+            )
 
     def _initialize(self) -> None:
         with self._connect() as connection:

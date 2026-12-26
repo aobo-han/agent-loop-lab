@@ -101,6 +101,28 @@ request idempotency records, and long-term memories. Without it, both stores are
 process-local. Long-term memories are added explicitly, retrieved by owner and
 query, and injected into a separate bounded context section.
 
+### Retrying and resetting a chat
+
+Send the same `session_id`, `request_id`, message and reset flag to replay a
+completed turn. Reusing the key with different input returns HTTP 409. Use a
+new key for `reset: true`: the agent sees empty history, and a successful
+commit replaces prior messages and replay keys. A failed run keeps the prior
+session. DELETE clears both messages and replay keys; neither operation
+deletes separately managed long-term memories.
+
+SQLite stores each turn and its replay response in one short transaction.
+Injecting a SQLite store selects its journal by default; an explicit journal
+must point to the same database. A stale writer gets HTTP 409, including
+after another worker deletes the session. A version row remains after deletion
+to reject in-flight writes. Model calls run outside the transaction and may
+repeat after a failure. Give external side effects their own idempotency keys.
+
+Run the [offline failure and restart tests](tests/test_turn_commit.py):
+
+```bash
+python -m unittest discover -s tests -p test_turn_commit.py -v
+```
+
 ## Docker
 
 ```bash
