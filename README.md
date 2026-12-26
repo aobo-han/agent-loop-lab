@@ -143,11 +143,20 @@ and adapter/provider framing costs and is not a hard cap on billed tokens.
 Memory corrections use versioned temporal revisions: a revision amends the predecessor's expiry, and records can be deleted or evicted. See
 [docs/MEMORY_REVISIONS.md](docs/MEMORY_REVISIONS.md).
 
-Build, validate, run, and score the synthetic context evaluation with:
+To [verify the published results offline](docs/experiments/v012-2026-12-15/README.md#offline-check),
+rebuild the requests and rescore the saved answers. No API key is needed.
+
+To start a **new** synthetic evaluation, build and validate the manifest locally:
 
 ```bash
 python examples/build_research_evals.py --count 120 --seed 20261216 --repeats 3 --output-dir artifacts/research-evals
 python examples/run_research.py --manifest artifacts/research-evals/runner-manifest.json --checkpoint artifacts/research-evals/checkpoint.jsonl --dry-run
+```
+
+Only run the following commands if you intend to use the configured model gateway
+and spend quota on new requests:
+
+```bash
 python examples/run_research.py --manifest artifacts/research-evals/runner-manifest.json --checkpoint artifacts/research-evals/checkpoint.jsonl
 python examples/score_research_evals.py --experiment-dir artifacts/research-evals --checkpoint artifacts/research-evals/checkpoint.jsonl
 ```
