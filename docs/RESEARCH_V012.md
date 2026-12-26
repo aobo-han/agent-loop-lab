@@ -2,9 +2,10 @@
 
 ## Scope and references
 
-V0.12 is inspired engineering, not a reproduction of a published benchmark or
-an equivalent implementation of a paper's model-based context manager. Its
-synthetic tasks and oracles are original to this repository.
+The experiment measures exact JSON answers on four synthetic task families:
+lookup, multiple facts, corrections and structured records. It tests context
+selection for individual requests, not a full agent run or memory-store
+performance. The tasks and scoring oracles are original to this repository.
 
 Verified references dated 14 December 2026:
 
@@ -50,44 +51,72 @@ generated memory or summary messages.
 
 `remember` creates a root version; `revise` creates a new ID linked by
 `supersedes_id`. `effective_at` is inclusive, `expires_at` is exclusive, and
-timestamps must be offset-aware and compare in UTC. A revision amends the predecessor's expiry at `effective_at`; linked versions remain available for audit only while retained, and records can be deleted or evicted. The successor inherits the predecessor's prior expiry, so an expired successor cannot revive the predecessor. Search and list
+timestamps must be offset-aware and compare in UTC. A revision closes the
+predecessor at `effective_at`. The successor inherits the previous expiry;
+its expiration does not revive the predecessor. Deleted or evicted versions
+are no longer available for audit. Search and list
 accept an explicit `as_of` (defaulting to current UTC); owner scoping is
 partitioning, not authentication. See
 [docs/MEMORY_REVISIONS.md](MEMORY_REVISIONS.md) for storage, conflict, deletion,
 capacity, and HTTP details.
 
-## Build, run, and score
+## Verify the published results
 
-These are the repository's actual CLIs. Builds and scoring are network-free;
-only a live runner call contacts the configured gateway.
+Collection closed on 15 December 2026. The [offline check](experiments/v012-2026-12-15/README.md#offline-check)
+rebuilds the requests and compares all 2,590 observed first-attempt scores
+with the published rows. It needs neither credentials nor a gateway.
+
+Both runs used four strategies and three repeats per case. The main run used
+120 cases with 64 distractors each (seed 20261216). The run labelled `long`
+here is the expanded **extra-long** stratum: 96 cases, indices 0–95, with 2,048
+distractors each (seed 20261218). The [expansion record](experiments/v012-2026-12-15/expansion-record.json)
+documents the increase from 24 to 96 cases when quota became available. The
+original requests stayed unchanged and selection used fixed indices, not
+answer quality.
+
+Only `recent` and `query_evidence` had the same local input estimate limit
+(1,000 tokens). Both disabled summary and memory injection. The `full`
+control included the full history; `no_context` supplied only the query.
+Equal estimated limits do not imply equal provider token counts.
+
+## Build a new experiment
+
+These commands build local manifests and preview reservations. The dry run
+does not dispatch requests or create a scored checkpoint.
 
 ```bash
 python examples/build_research_evals.py --count 120 --seed 20261216 --repeats 3 --input-budget 1000 --distractors 64 --strategies full recent query_evidence no_context --output-dir artifacts/research-evals
 python examples/build_research_evals.py --count 96 --seed 20261218 --repeats 3 --input-budget 1000 --distractors 2048 --strategies full recent query_evidence no_context --output-dir artifacts/research-evals-long
-python examples/run_research.py --manifest artifacts/research-evals/runner-manifest.json --checkpoint artifacts/research-evals/checkpoint.jsonl --dry-run
-python examples/run_research.py --manifest artifacts/research-evals/runner-manifest.json --checkpoint artifacts/research-evals/checkpoint.jsonl
-python examples/score_research_evals.py --experiment-dir artifacts/research-evals --checkpoint artifacts/research-evals/checkpoint.jsonl --output-dir artifacts/research-evals/scores
+python examples/run_research.py --manifest artifacts/research-evals/runner-manifest.json --checkpoint artifacts/research-evals/checkpoint.jsonl --max-tokens 16384 --dry-run
 ```
 
-Use the `research-evals-long` paths for the extra-long run. It was expanded from 24 to 96 cases (72 additional), with fixed case indices `0..95`, seed 20261218, 2,048 noise distractors per case, four strategies, and three repeats. Existing payloads are unchanged; the expansion was due to quota, not filtering outcomes. The main experiment remains 120 cases × 4 strategies × 3 repeats with seed 20261216. The builder writes
-tasks, requests, cases, a separate oracle file, and manifests. The runner
-manifest does not contain the oracle. The experiment manifest sets
-`reproduces_published_benchmark` to `false` and records SHA-256 hashes for the
-tasks, oracle, and runner manifest; scoring refuses a changed frozen artifact.
-A checkpoint is resumable. `--dry-run` validates the manifest and prints local
-reservations without contacting the gateway. Live runs read `OPENAI_API_KEY`
-and `OPENAI_BASE_URL`.
+The [historical requests](experiments/v012-2026-12-15/execution-notes.json)
+used MiniMax-M4, streaming with usage reporting, a 900-second timeout and
+`max_tokens=16384`. The runner defaults to **32,768** maximum tokens, a
+1,500,000-token local budget, a 100,000-token reserve, concurrency 6, 50 RPM,
+a 900-second timeout and a 30-second heartbeat. The 30,000,000-token quota in
+the historical snapshot covered a shared gateway credential. It was neither
+a per-run budget nor a promise of capacity for a new run. The defaults do
+not reconstruct the historical dispatch schedule or guarantee a complete run.
 
-Runner defaults are a 1,500,000-token local budget, 100,000-token reserve,
-concurrency 6, 50 RPM, 32,768 maximum tokens, 900-second timeout, and
-30-second heartbeat. These controls do not reserve gateway quota. The gateway originally advertised a 10,000,000-token quota, but its live quota was raised to 30,000,000 tokens, and the user explicitly authorized extending the work to that 30,000,000-token quota. Quotas are queried, not assumed. The gateway also advertises 60 RPM and 8 concurrent requests; exhaustion permanently destroys its token. Do not launch parallel experiments
-with the same key.
+For a **new live run**, configure `OPENAI_API_KEY` and `OPENAI_BASE_URL`,
+choose a local budget with `--budget-tokens`, and omit `--dry-run`. Use the
+`research-evals-long` directory for the expanded stratum. The runner can
+resume its own checkpoint. Its manifest excludes the oracle. To score that
+checkpoint offline, use the matching experiment directory; the scorer checks
+the hashes of the tasks, oracle and runner manifest before scoring.
+
+```bash
+python examples/score_research_evals.py --experiment-dir artifacts/research-evals --checkpoint artifacts/research-evals/checkpoint.jsonl --output-dir artifacts/research-evals/scores
+```
 
 ## Quota, attempts, and statistics
 
 `reported_usage_all_attempts` sums every dispatched attempt. The usual total is
 `prompt_tokens + completion_tokens`; `reasoning_tokens` is already included in
-completion tokens and is reported separately, never added again. Raw checkpoints keep missing usage as `null`/unknown. Summary aggregation contributes zero for missing numeric usage, which is not evidence of zero charge. An incomplete, zero-only usage payload for a failed attempt is treated as unknown. A lost response can still be charged locally unseen. The relay's
+completion tokens and is reported separately, never added again. Missing
+usage remains unknown even when the numeric summary adds zero. An incomplete
+zero-only usage payload for a failed attempt is treated as unknown. The relay's
 `/token/usage` endpoint is the quota authority; it is not a standard OpenAI
 endpoint. `--retry-unknown` explicitly permits duplicate-billing risk for an
 interrupted request.
@@ -120,9 +149,6 @@ and no context minus recent -0.375 (-0.75 to -0.125). After, only
 has no paired-strategy comparison. This eight-case pilot is exploratory and
 does not establish a general or causal effect.
 
-The main 120-case × 4-strategy × 3-repeat run with seed 20261216 and the expanded extra-long 96-case × 4-strategy × 3-repeat run with seed 20261218 and 2,048 noise distractors per case are closed. Primary data collection is closed: main is complete and long is
-budget-limited.
-
 <!-- FINAL_RESEARCH_RESULTS -->
 
 ### Final measured results
@@ -131,8 +157,9 @@ This is an original synthetic benchmark inspired by the nine papers in the
 [provenance record](experiments/v012-2026-12-15/paper-provenance.json), not a
 reproduction of their benchmarks or evidence of general equivalence.
 
-Main planned/observed/unobserved tasks were 1,440/1,440/0; long was
-1,152/1,150/2. No additional attempts were dispatched. Main recorded 1,416
+Main observed all 1,440 planned tasks. Long stopped at its budget limit
+after 1,150 of 1,152 tasks; both unobserved tasks belong to `full`.
+No additional attempts were recorded. Main recorded 1,416
 completed, 19 failed, and 5 unknown-charge first attempts; long recorded 1,132,
 10, and 8. Failed and unknown first attempts remain in the observed strict
 success denominators.
@@ -182,10 +209,9 @@ added again.
 
 ### Limits
 
-The base URL changed from `http://10.219.177.125:18080/v1` to
-`http://192.168.0.202:18080/v1` during collection. Checkpoint fingerprints do
+The gateway address changed during collection. Checkpoint fingerprints do
 not bind endpoint identity, and backend identity was not independently
 attested. These results are descriptive for this synthetic setup, not causal or
 production-readiness evidence. See the [data
 index](experiments/v012-2026-12-15/README.md) for artifacts, validation, and
-quota refresh status.
+the recorded quota snapshot.

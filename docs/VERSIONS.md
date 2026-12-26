@@ -219,16 +219,23 @@ with an RFC 6901 JSON Pointer into the original data; its call stays unchanged.
 `ContextSelection.source_indices` is relative to the exact input of one
 `build()` call, not a durable archive identifier.
 
-Long-term memory now has versioned correction history. `revise` creates a linked successor, applies it at an inclusive `effective_at`, and amends the predecessor's expiry at that instant. Linked versions remain available for audit only while retained, and records can be deleted or evicted. Expiry is
-exclusive, timestamps are offset-aware, and a successor inherits the
-predecessor's prior expiry, preventing resurrection. See [the revision
-contract](MEMORY_REVISIONS.md).
+Long-term memory now has versioned correction history. At `effective_at`,
+`revise` ends the previous version and starts a linked successor. The new
+version inherits the prior expiry, so an update cannot extend a deadline.
+Timestamps require offsets. Exact versions remain available for audit until
+deleted or evicted. See [the revision contract](MEMORY_REVISIONS.md).
 
 `examples/build_research_evals.py` creates original synthetic tasks and a
 separate oracle; `examples/run_research.py` executes a finite manifest with a
 resumable checkpoint; and `examples/score_research_evals.py` verifies frozen
 artifact hashes and summarizes strict first-attempt, case-clustered results.
-The runner's local budget and the gateway's authoritative quota are distinct.
-This layer is inspired engineering, not a reproduction of a published
-benchmark; see [the V0.12 research notes](RESEARCH_V012.md) for citations,
-commands, accounting, and pending runs.
+The runner's local budget is separate from the gateway's shared quota.
+
+Collection closed on 15 December 2026. The main run observed all 1,440 tasks;
+the long run reached its budget limit with 1,150 of 1,152 tasks observed.
+The [offline check](experiments/v012-2026-12-15/README.md#offline-check)
+rebuilds the synthetic requests and scores the published responses without
+calling a model. These results measure context selection on four synthetic
+task families. They do not reproduce a published benchmark or evaluate the
+full agent loop. See [the research notes](RESEARCH_V012.md) for the design,
+historical settings and limits.
