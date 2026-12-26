@@ -128,7 +128,14 @@ def create_app(
     memory_store: LongTermMemoryStore | None = None,
 ) -> FastAPI:
     conversation_store = store if store is not None else InMemoryConversationStore()
-    journal = request_journal or InMemoryRequestJournal()
+    if isinstance(conversation_store, SQLiteConversationStore):
+        journal = request_journal or conversation_store.journal
+        if not isinstance(journal, SQLiteRequestJournal) or not journal.path.samefile(
+            conversation_store.journal.path
+        ):
+            raise ValueError("SQLite history and request journal must use the same database")
+    else:
+        journal = request_journal or InMemoryRequestJournal()
     session_coordinator = coordinator or SessionCoordinator()
     long_term_store = memory_store or InMemoryLongTermMemoryStore()
     app = FastAPI(title="agent-loop-lab", version="0.11.0")
@@ -154,9 +161,9 @@ def create_app(
                     )
                 return ChatResponse.model_validate(cached["response"])
 
-            if request.reset:
-                conversation_store.clear(request.session_id)
             snapshot = _load_snapshot(conversation_store, request.session_id)
+            if request.reset:
+                snapshot = ConversationSnapshot((), snapshot.version)
             memories = long_term_store.search(
                 request.session_id,
                 request.message,
@@ -181,17 +188,6 @@ def create_app(
                             # Cleanup must not mask a run failure, cancellation,
                             # or successful response. Avoid logging provider text.
                             _logger.warning("Model cleanup failed (%s)", type(exc).__name__)
-                _save_snapshot(
-                    conversation_store,
-                    request.session_id,
-                    run.messages,
-                    snapshot.version,
-                )
-            except ConversationConflictError as exc:
-                raise HTTPException(
-                    status_code=409,
-                    detail={"code": "session_conflict", "message": str(exc)},
-                ) from exc
             except ValueError as exc:
                 raise HTTPException(
                     status_code=400,
@@ -205,25 +201,15 @@ def create_app(
                         "message": "The upstream model request failed",
                     },
                 ) from exc
-            retained = len(conversation_store.load(request.session_id))
-            response = ChatResponse(
-                session_id=request.session_id,
-                request_id=request_id,
-                run_id=run.run_id,
-                answer=run.answer,
-                stop_reason=run.stop_reason,
-                steps=run.steps,
-                retained_messages=retained,
-            )
-            journal.put(
-                request.session_id,
-                request_id,
-                {
-                    "request_fingerprint": fingerprint,
-                    "response": response.model_dump(),
-                },
-            )
-            return response
+            try:
+                return _commit_turn(
+                    conversation_store, journal, request, request_id, fingerprint, snapshot, run
+                )
+            except ConversationConflictError as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail={"code": "session_conflict", "message": str(exc)},
+                ) from exc
 
     @app.get("/v1/sessions/{session_id}", response_model=SessionResponse)
     def get_session(session_id: str) -> SessionResponse:
@@ -237,9 +223,12 @@ def create_app(
         )
 
     @app.delete("/v1/sessions/{session_id}")
-    def delete_session(session_id: str) -> dict[str, object]:
+    async def delete_session(session_id: str) -> dict[str, object]:
         try:
-            deleted = conversation_store.clear(session_id)
+            async with session_coordinator.hold(session_id):
+                deleted = conversation_store.clear(session_id)
+                if not isinstance(conversation_store, SQLiteConversationStore):
+                    journal.clear(session_id)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail={"code": "invalid_session", "message": str(exc)}) from exc
         return {"session_id": session_id, "deleted": deleted}
@@ -352,17 +341,47 @@ def _load_snapshot(
     return ConversationSnapshot(store.load(session_id), 0)
 
 
-def _save_snapshot(
+def _commit_turn(
     store: ConversationStore,
-    session_id: str,
-    messages: tuple[Message, ...],
-    expected_version: int,
-) -> None:
-    saver = getattr(store, "save_if_version", None)
-    if saver is not None:
-        saver(session_id, messages, expected_version=expected_version)
+    journal: RequestJournal,
+    request: ChatRequest,
+    request_id: str,
+    fingerprint: str,
+    snapshot: ConversationSnapshot,
+    run: AgentRun,
+) -> ChatResponse:
+    session_id = request.session_id
+    if isinstance(store, SQLiteConversationStore):
+        if run.messages[:len(snapshot.messages)] != snapshot.messages:
+            raise ValueError("run must extend the session snapshot")
+        retained = len(run.messages)
     else:
-        store.save(session_id, messages)
+        saver = getattr(store, "save_if_version", None)
+        if saver is not None:
+            saver(session_id, run.messages, expected_version=snapshot.version)
+        else:
+            if request.reset:
+                store.clear(session_id)
+            store.save(session_id, run.messages)
+        retained = len(store.load(session_id))
+
+    response = ChatResponse(
+        session_id=session_id, request_id=request_id, run_id=run.run_id,
+        answer=run.answer, stop_reason=run.stop_reason, steps=run.steps,
+        retained_messages=retained,
+    )
+    result = {"request_fingerprint": fingerprint, "response": response.model_dump()}
+    if isinstance(store, SQLiteConversationStore):
+        assert isinstance(journal, SQLiteRequestJournal)
+        store.commit_turn(
+            session_id, snapshot, run.messages[len(snapshot.messages):],
+            reset=request.reset, journal=journal, request_id=request_id, result=result,
+        )
+    else:
+        if request.reset:
+            journal.clear(session_id)
+        journal.put(session_id, request_id, result)
+    return response
 
 
 def _default_agent_factory() -> AsyncAgent:
@@ -382,18 +401,15 @@ def _default_agent_factory() -> AsyncAgent:
 _database_path = os.getenv("AGENT_DB_PATH", "").strip()
 if _database_path:
     _default_store: ConversationStore = SQLiteConversationStore(_database_path)
-    _default_journal: RequestJournal = SQLiteRequestJournal(_database_path)
     _default_long_term_store: LongTermMemoryStore = SQLiteLongTermMemoryStore(
         _database_path
     )
 else:
     _default_store = InMemoryConversationStore()
-    _default_journal = InMemoryRequestJournal()
     _default_long_term_store = InMemoryLongTermMemoryStore()
 
 app = create_app(
     _default_agent_factory,
     store=_default_store,
-    request_journal=_default_journal,
     memory_store=_default_long_term_store,
 )
