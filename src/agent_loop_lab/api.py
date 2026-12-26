@@ -6,6 +6,8 @@ from dataclasses import asdict
 from hashlib import sha256
 import inspect
 import json
+import logging
+import math
 import os
 from datetime import datetime
 from typing import Any, Callable
@@ -37,7 +39,7 @@ from .long_term_memory import (
     SQLiteLongTermMemoryStore,
 )
 from .models import Message
-from .openai_model import AsyncOpenAIResponsesModel
+from .model_factory import async_model_from_env, model_api_from_env
 from .tools import build_default_registry
 
 
@@ -114,6 +116,7 @@ class MemoryListResponse(BaseModel):
 
 
 AgentFactory = Callable[[], Agent | AsyncAgent]
+_logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -135,11 +138,11 @@ def create_app(
         journal = request_journal or InMemoryRequestJournal()
     session_coordinator = coordinator or SessionCoordinator()
     long_term_store = memory_store or InMemoryLongTermMemoryStore()
-    app = FastAPI(title="agent-loop-lab", version="0.10.0")
+    app = FastAPI(title="agent-loop-lab", version="0.11.0")
 
     @app.get("/health")
     def health() -> dict[str, str]:
-        return {"status": "ok", "version": "0.10.0"}
+        return {"status": "ok", "version": "0.11.0"}
 
     @app.post("/v1/chat", response_model=ChatResponse)
     async def chat(request: ChatRequest) -> ChatResponse:
@@ -159,22 +162,30 @@ def create_app(
                 return ChatResponse.model_validate(cached["response"])
 
             snapshot = _load_snapshot(conversation_store, request.session_id)
-            if request.reset:
-                snapshot = ConversationSnapshot((), snapshot.version)
             memories = long_term_store.search(
                 request.session_id,
                 request.message,
                 limit=5,
             )
             try:
-                pending_run: Any = agent_factory().run(
-                    request.message,
-                    history=snapshot.messages,
-                    memories=tuple(memory.render() for memory in memories),
-                )
-                run: AgentRun = (
-                    await pending_run if inspect.isawaitable(pending_run) else pending_run
-                )
+                agent = agent_factory()
+                try:
+                    pending_run: Any = agent.run(
+                        request.message,
+                        history=() if request.reset else snapshot.messages,
+                        memories=tuple(memory.render() for memory in memories),
+                    )
+                    run: AgentRun = (
+                        await pending_run if inspect.isawaitable(pending_run) else pending_run
+                    )
+                finally:
+                    if isinstance(agent, AsyncAgent):
+                        try:
+                            await agent.aclose()
+                        except Exception as exc:
+                            # Cleanup must not mask a run failure, cancellation,
+                            # or successful response. Avoid logging provider text.
+                            _logger.warning("Model cleanup failed (%s)", type(exc).__name__)
             except ValueError as exc:
                 raise HTTPException(
                     status_code=400,
@@ -338,6 +349,16 @@ def _commit_turn(
     run: AgentRun,
 ) -> ChatResponse:
     session_id = request.session_id
+    # Async failures and exhausted budgets return a run rather than raising.
+    # Do not discard a usable conversation or cache an incomplete reset.
+    if request.reset and run.stop_reason != "final_answer":
+        return ChatResponse(
+            session_id=session_id, request_id=request_id, run_id=run.run_id,
+            answer=run.answer, stop_reason=run.stop_reason, steps=run.steps,
+            retained_messages=len(snapshot.messages),
+        )
+    if request.reset:
+        snapshot = ConversationSnapshot((), snapshot.version)
     if isinstance(store, SQLiteConversationStore):
         if run.messages[:len(snapshot.messages)] != snapshot.messages:
             raise ValueError("run must extend the session snapshot")
@@ -372,10 +393,16 @@ def _commit_turn(
 
 
 def _default_agent_factory() -> AsyncAgent:
+    default_timeout = "120" if model_api_from_env() == "chat_completions" else "30"
+    timeout = float(os.getenv("AGENT_MODEL_TIMEOUT_SECONDS", default_timeout))
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("AGENT_MODEL_TIMEOUT_SECONDS must be finite and positive")
     return AsyncAgent(
-        AsyncOpenAIResponsesModel.from_env(),
+        async_model_from_env(),
         build_default_registry(),
+        model_timeout_seconds=timeout,
         context_manager=ContextManager(ContextBudget()),
+        owns_model=True,
     )
 
 

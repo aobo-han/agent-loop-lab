@@ -7,6 +7,7 @@ import os
 from typing import Any, Mapping, Sequence
 
 from .models import Message, ModelResponse
+from .lifecycle import AsyncCloseOnce
 
 
 class OpenAIResponsesModel:
@@ -21,6 +22,8 @@ class OpenAIResponsesModel:
     ) -> None:
         if not model.strip():
             raise ValueError("model cannot be empty")
+        self._owns_client = client is None
+        self._closed = False
         if client is None:
             try:
                 from openai import OpenAI
@@ -32,6 +35,11 @@ class OpenAIResponsesModel:
         self._client = client
         self._model = model
         self._instructions = instructions
+
+    def close(self) -> None:
+        if self._owns_client and not self._closed:
+            self._client.close()
+            self._closed = True
 
     @classmethod
     def from_env(cls, *, client: Any | None = None) -> "OpenAIResponsesModel":
@@ -152,6 +160,8 @@ class AsyncOpenAIResponsesModel:
     ) -> None:
         if not model.strip():
             raise ValueError("model cannot be empty")
+        self._owns_client = client is None
+        self._closed = False
         if client is None:
             try:
                 from openai import AsyncOpenAI
@@ -163,6 +173,12 @@ class AsyncOpenAIResponsesModel:
         self._client = client
         self._model = model
         self._instructions = instructions
+        self._client_closer = AsyncCloseOnce(client.close) if self._owns_client else None
+
+    async def close(self) -> None:
+        if self._client_closer is not None:
+            await self._client_closer.close()
+            self._closed = True
 
     @classmethod
     def from_env(cls, *, client: Any | None = None) -> "AsyncOpenAIResponsesModel":

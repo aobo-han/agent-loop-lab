@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Protocol
 
 from .models import ToolCall
@@ -20,8 +21,8 @@ class RunBudget:
             raise ValueError("max_steps must be at least 1")
         if self.max_tool_calls < 0:
             raise ValueError("max_tool_calls cannot be negative")
-        if self.max_wall_time_seconds <= 0:
-            raise ValueError("max_wall_time_seconds must be positive")
+        if not math.isfinite(self.max_wall_time_seconds) or self.max_wall_time_seconds <= 0:
+            raise ValueError("max_wall_time_seconds must be positive and finite")
 
 
 class ToolApprovalPolicy(Protocol):

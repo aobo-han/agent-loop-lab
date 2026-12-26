@@ -30,3 +30,17 @@ designed to prevent, rather than memorizing every Python type annotation.
 Next learning target: choose one failure scenario (duplicate request, stale write,
 unsafe retry, context overflow, or false memory), reproduce it with a test, and
 explain which single protection stops it.
+
+## 2026-12-15 - V0.11 MiniMax-M4 protocol experiment
+
+- Kept the agent loop unchanged while adding synchronous/asynchronous Chat
+  Completions adapters alongside the original Responses implementation.
+- Tested real tool requests, call IDs, structured observations, and public final
+  answers through the MiniMax-M4 relay; see `MINIMAX_M4.md` for the evidence.
+- Separated received per-request usage from the relay's shared quota, and avoided
+  counting reasoning tokens twice.
+- Added opt-in reproducible live probes while keeping CI deterministic and free
+  of credentials and model calls.
+
+Next learning target: compare a direct model answer with a verified tool result,
+then inspect how a failed tool observation changes the model's next decision.
