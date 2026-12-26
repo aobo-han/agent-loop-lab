@@ -1,0 +1,340 @@
+[
+  {
+    "task_id": "fix-runner-budget-drain",
+    "attempt_id": "a1113d411a96499aa1c4f644daa265cc",
+    "status": "completed",
+    "error": null,
+    "usage": {
+      "completion_tokens": 32347,
+      "prompt_tokens": 11651,
+      "reasoning_tokens": 29773,
+      "total_tokens": 43998
+    },
+    "public_report": {
+      "summary": "Add a terminal budget guard that considers the cheapest pending reservation, avoids per-task quota refreshes once no in-flight work can make any pending task admissible, and preserves budget_guard through the final quota refresh. Add unittest regressions for 740-task quota call counts, cheaper-task admission, and in-flight reservation settling.",
+      "edits": [
+        {
+          "path": "src/agent_loop_lab/research_runner.py",
+          "old": "        queue = asyncio.Queue()\n        for task in tasks:\n            prior = latest.get(task.task_id)\n            if prior is None or (config.retry_unknown and prior.get(\"status\") == \"unknown_charge\"):\n                queue.put_nowait(task)",
+          "new": "        queue = asyncio.Queue()\n        pending_reservations: dict[int, int] = {}\n        for task in tasks:\n            prior = latest.get(task.task_id)\n            if prior is None or (config.retry_unknown and prior.get(\"status\") == \"unknown_charge\"):\n                queue.put_nowait(task)\n                reservation = task.reservation(config)\n                pending_reservations[reservation] = pending_reservations.get(reservation, 0) + 1\n\n        def discard_pending_reservation(reservation: int) -> None:\n            remaining = pending_reservations[reservation] - 1\n            if remaining:\n                pending_reservations[reservation] = remaining\n            else:\n                del pending_reservations[reservation]"
+        },
+        {
+          "path": "src/agent_loop_lab/research_runner.py",
+          "old": "        async def refresh():\n            nonlocal quota, stop_reason\n            try:\n                quota = await quota_reader()\n                checkpoint.append(\"quota_snapshot\", quota=quota)\n                if quota[\"status\"] != \"active\":\n                    stop_reason = \"token_destroyed\"\n            except Exception:\n                stop_reason = \"quota_unavailable\"",
+          "new": "        async def refresh():\n            nonlocal quota, stop_reason\n            try:\n                quota = await quota_reader()\n                checkpoint.append(\"quota_snapshot\", quota=quota)\n                if quota[\"status\"] != \"active\" and stop_reason != \"budget_guard\":\n                    stop_reason = \"token_destroyed\"\n            except Exception:\n                if stop_reason != \"budget_guard\":\n                    stop_reason = \"quota_unavailable\""
+        },
+        {
+          "path": "src/agent_loop_lab/research_runner.py",
+          "old": "                while True:\n                    async with gate:\n                        if stop_reason is None:\n                            await refresh()\n                        billed = max(0, quota[\"used_tokens\"] - origin)\n                        cost_floor = max(known, billed)\n                        in_flight = sum(active_reservations.values())\n                        held = uncertain + in_flight\n                        gateway_room = quota[\"remaining_tokens\"] - config.reserve_tokens - held - max(0, known - billed)\n                        experiment_room = config.budget_tokens - cost_floor - held\n                        if stop_reason is None and reservation <= min(gateway_room, experiment_room):\n                            active_reservations[task.task_id] = reservation\n                            admitted = True\n                            break\n                        # A reservation is not a charge. Wait for current requests\n                        # to settle rather than prematurely skipping the rest of\n                        # the manifest when temporary in-flight holds fill it.\n                        if (stop_reason is None and in_flight\n                                and reservation <= min(gateway_room, experiment_room) + in_flight):\n                            capacity_changed.clear()\n                        else:\n                            emit(\"task_skipped\", task_id=task.task_id, reason=stop_reason or \"budget_guard\")\n                            break\n                    await capacity_changed.wait()",
+          "new": "                while True:\n                    async with gate:\n                        if stop_reason is None:\n                            await refresh()\n                        billed = max(0, quota[\"used_tokens\"] - origin)\n                        cost_floor = max(known, billed)\n                        in_flight = sum(active_reservations.values())\n                        held = uncertain + in_flight\n                        gateway_room = quota[\"remaining_tokens\"] - config.reserve_tokens - held - max(0, known - billed)\n                        experiment_room = config.budget_tokens - cost_floor - held\n                        available_room = min(gateway_room, experiment_room)\n                        if stop_reason is None and reservation <= available_room:\n                            discard_pending_reservation(reservation)\n                            active_reservations[task.task_id] = reservation\n                            admitted = True\n                            break\n                        # Once no request is in flight, no active reservation can\n                        # settle and release room. If even the cheapest pending\n                        # task cannot fit, the remaining budget is irrecoverable\n                        # for this manifest.\n                        if (stop_reason is None and not in_flight and pending_reservations\n                                and min(pending_reservations) > available_room):\n                            stop_reason = \"budget_guard\"\n                            capacity_changed.set()\n                        # A reservation is not a charge. Wait for current requests\n                        # to settle rather than prematurely skipping the rest of\n                        # the manifest when temporary in-flight holds fill it.\n                        if (stop_reason is None and in_flight\n                                and reservation <= available_room + in_flight):\n                            capacity_changed.clear()\n                        else:\n                            discard_pending_reservation(reservation)\n                            emit(\"task_skipped\", task_id=task.task_id, reason=stop_reason or \"budget_guard\")\n                            break\n                    await capacity_changed.wait()"
+        },
+        {
+          "path": "tests/test_research_budget_regressions.py",
+          "old": "",
+          "new": "from __future__ import annotations\n\nimport asyncio\nimport json\nfrom pathlib import Path\nimport sys\nimport tempfile\nimport unittest\n\nsys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))\n\nfrom agent_loop_lab.research_runner import (\n    ResearchConfig,\n    ResearchTask,\n    StreamResult,\n    run_research,\n)\n\n\ndef research_task(task_id, content='Compare the cited methods and their limitations.'):\n    return ResearchTask(\n        task_id,\n        'paper_analysis',\n        ({'role': 'user', 'content': content},),\n    )\n\n\nclass FakeGateway:\n    def __init__(self, remaining):\n        self.initial = remaining\n        self.used = 0\n        self.calls = 0\n\n    async def quota(self):\n        self.calls += 1\n        await asyncio.sleep(0)\n        return {\n            'status': 'active',\n            'quota_tokens': self.initial,\n            'used_tokens': self.used,\n            'remaining_tokens': self.initial - self.used,\n            'request_count': 0,\n        }\n\n\nclass FakeTransport:\n    def __init__(self, gateway, total_tokens=200):\n        self.gateway = gateway\n        self.total_tokens = total_tokens\n        self.calls = []\n        self.active = 0\n        self.maximum_active = 0\n\n    async def request(self, task, config):\n        self.calls.append(task.task_id)\n        self.active += 1\n        self.maximum_active = max(self.maximum_active, self.active)\n        for _ in range(20):\n            await asyncio.sleep(0)\n        self.active -= 1\n        self.gateway.used += self.total_tokens\n        return StreamResult(\n            content='Public research result',\n            finish_reason='stop',\n            usage={\n                'prompt_tokens': self.total_tokens,\n                'completion_tokens': 0,\n                'total_tokens': self.total_tokens,\n                'reasoning_tokens': 0,\n            },\n        )\n\n\nclass BudgetGuardRegressionTests(unittest.IsolatedAsyncioTestCase):\n    async def asyncSetUp(self):\n        self.directory = tempfile.TemporaryDirectory()\n        self.addCleanup(self.directory.cleanup)\n        self.path = Path(self.directory.name) / 'research.jsonl'\n        self.gateway = FakeGateway(10_000_000)\n        self.transport = FakeTransport(self.gateway)\n\n    async def run_tasks(self, tasks, config):\n        return await run_research(\n            tuple(tasks),\n            config,\n            self.path,\n            api_key='test-api-key',\n            base_url='http://gateway.test/v1',\n            transport=self.transport,\n            quota_reader=self.gateway.quota,\n        )\n\n    async def test_exhausted_budget_stops_refreshing_for_unadmitted_tasks(self):\n        self.gateway = FakeGateway(100_000)\n        self.transport = FakeTransport(self.gateway)\n        tasks = [research_task(f'task-{index}') for index in range(740)]\n\n        summary = await self.run_tasks(tasks, ResearchConfig(budget_tokens=1))\n\n        self.assertEqual(self.transport.calls, [])\n        self.assertEqual(summary['not_attempted'], 740)\n        self.assertEqual(summary['stop_reason'], 'budget_guard')\n        self.assertEqual(self.gateway.calls, 3)\n        records = [\n            json.loads(line)\n            for line in self.path.read_text(encoding='utf-8').splitlines()\n        ]\n        self.assertEqual(records[-1]['event'], 'run_finished')\n        self.assertEqual(records[-1]['summary']['stop_reason'], 'budget_guard')\n\n    async def test_large_task_is_skipped_without_blocking_cheaper_task(self):\n        large = research_task('large', 'x' * 10_000)\n        cheap = research_task('cheap', 'Short question')\n        base = ResearchConfig(concurrency=1, max_tokens=2048, reserve_tokens=0)\n        config = ResearchConfig(\n            concurrency=1,\n            max_tokens=2048,\n            reserve_tokens=0,\n            budget_tokens=cheap.reservation(base) + 100,\n        )\n        self.gateway = FakeGateway(1_000_000)\n        self.transport = FakeTransport(self.gateway, total_tokens=10)\n\n        summary = await self.run_tasks([large, cheap], config)\n\n        self.assertEqual(self.transport.calls, ['cheap'])\n        self.assertEqual(summary['completed'], 1)\n        self.assertEqual(summary['not_attempted'], 1)\n        self.assertIsNone(summary['stop_reason'])\n\n    async def test_active_reservations_still_settle_before_budget_guard(self):\n        tasks = [research_task(f'task-{index}') for index in range(6)]\n        base = ResearchConfig(concurrency=6, max_tokens=2048, reserve_tokens=0)\n        config = ResearchConfig(\n            concurrency=6,\n            max_tokens=2048,\n            reserve_tokens=0,\n            budget_tokens=tasks[0].reservation(base) + 2000,\n        )\n        self.gateway = FakeGateway(10_000_000)\n        self.transport = FakeTransport(self.gateway, total_tokens=200)\n\n        summary = await self.run_tasks(tasks, config)\n\n        self.assertEqual(sorted(self.transport.calls), sorted(task.task_id for task in tasks))\n        self.assertEqual(self.transport.maximum_active, 1)\n        self.assertEqual(summary['completed'], 6)\n        self.assertEqual(summary['received_total_tokens'], 1200)\n        self.assertIsNone(summary['stop_reason'])\n\n\nif __name__ == '__main__':\n    unittest.main()"
+        }
+      ],
+      "validation": [
+        "python -m unittest discover -s tests -p 'test_research*.py'"
+      ],
+      "limitations": [
+        "The edits were not executed or tested in this environment."
+      ]
+    },
+    "integration_decision": "applied: 236a5d2"
+  },
+  {
+    "task_id": "review-memory-revision-invariants",
+    "attempt_id": "9ea81789c9bd4870acfe3d0b994c3c7c",
+    "status": "completed",
+    "error": null,
+    "usage": {
+      "completion_tokens": 24589,
+      "prompt_tokens": 12734,
+      "reasoning_tokens": 23746,
+      "total_tokens": 37323
+    },
+    "public_report": {
+      "summary": "Static audit found one concrete temporal-validation defect: when valid_from is omitted, normalized() assigns created_at after construction-time interval validation, allowing an expiry earlier than the implicit validity start. The half-open boundary logic, chained interval closure, owner-scoped keys and successor index, additive migration, SQLite transaction rollback, and HTTP overflow mapping are otherwise consistent in the supplied code. Deletion and in-memory eviction can remove version records, so no retention guarantee is inferred.",
+      "findings": [
+        {
+          "severity": "low",
+          "file": "src/agent_loop_lab/long_term_memory.py",
+          "evidence": "MemoryRecord.__post_init__ compares expires_at only when valid_from is explicitly present. For valid_from=None, validity starts at created_at, but normalized() generates created_at afterward and performs no corresponding ordering check. Consequently, a new record with expires_at earlier than its generated created_at is accepted. It is never visible under the fallback interval and cannot later be revised because _prepare_revision rejects effective_at at or after expires_at.",
+          "recommendation": "After normalization, when valid_from is absent and expires_at is present, reject created_at > expires_at. Keep this check in normalized() rather than _decode() so malformed legacy rows are not newly rejected during migration."
+        }
+      ],
+      "edits": [
+        {
+          "path": "src/agent_loop_lab/long_term_memory.py",
+          "old": "    def normalized(self) -> \"MemoryRecord\":\n        return replace(\n            self,\n            content=self.content.strip(),\n            memory_id=self.memory_id or uuid4().hex,\n            source_event_ids=tuple(self.source_event_ids),\n            created_at=self.created_at or _utc_now(),\n        )",
+          "new": "    def normalized(self) -> \"MemoryRecord\":\n        normalized = replace(\n            self,\n            content=self.content.strip(),\n            memory_id=self.memory_id or uuid4().hex,\n            source_event_ids=tuple(self.source_event_ids),\n            created_at=self.created_at or _utc_now(),\n        )\n        if normalized.valid_from is None and normalized.expires_at is not None:\n            if (\n                _parse_timestamp(normalized.created_at)\n                > _parse_timestamp(normalized.expires_at)\n            ):\n                raise ValueError(\"created_at must not be after expires_at\")\n        return normalized"
+        },
+        {
+          "path": "tests/test_memory_api_regressions.py",
+          "old": "    def test_revision_timestamp_offset_overflow_does_not_change_original(self):",
+          "new": "    def test_create_expiry_before_implicit_start_is_invalid_memory(self):\n        response = self.client.post(\n            self.path,\n            json={\n                \"category\": \"fact\",\n                \"content\": \"Already expired\",\n                \"expires_at\": \"0001-01-01T00:00:00Z\",\n            },\n        )\n        self.assertEqual(response.status_code, 400, response.text)\n        self.assertEqual(response.json()[\"detail\"][\"code\"], \"invalid_memory\")\n\n    def test_revision_timestamp_offset_overflow_does_not_change_original(self):"
+        }
+      ],
+      "validation": [
+        "Static inspection only; no tests or shell commands were executed.",
+        "The proposed regression exercises the omitted-valid_from path through the HTTP boundary and uses the existing invalid-memory error mapping.",
+        "The supplied tests already cover half-open boundaries, chained revisions, owner scoping, concurrent conflicts, SQLite rollback, additive migration, deletion behavior, and timestamp-offset overflow."
+      ],
+      "limitations": [
+        "InMemoryLongTermMemoryStore applies one global FIFO capacity across owners, and remember() can evict records participating in revision chains. The supplied source does not establish per-owner quotas or revision-retention requirements, so no edit is proposed for that behavior.",
+        "forget() physically removes a version. If a successor is deleted or evicted, no tombstone remains to prove that its predecessor previously had a successor; whether a later historical revision of that predecessor is permitted is not specified by the supplied contract.",
+        "HTTP timestamp behavior was reviewed statically; runtime behavior depends on the installed Pydantic/FastAPI versions."
+      ]
+    },
+    "integration_decision": "declined after compatibility review; original supported ingestion preserved"
+  },
+  {
+    "task_id": "review-experiment-validity",
+    "attempt_id": "a6d8d1aaa2c0439a9a45898893e5e2e0",
+    "status": "completed",
+    "error": null,
+    "usage": {
+      "completion_tokens": 29121,
+      "prompt_tokens": 16052,
+      "reasoning_tokens": 27411,
+      "total_tokens": 45173
+    },
+    "public_report": {
+      "summary": "The static audit found one concrete runner race and one documentation/statistical-labeling defect. First-attempt selection, retention of failed first attempts, retry disclosure, complete-case pairing, the pass^k formula, and case-cluster bootstrap mechanics are otherwise internally consistent. Pass^k independence, checkpoint identity, failed-request evidence-retention semantics, and external reference claims remain validity limitations. No oracle, task, scoring, or retry-selection changes are proposed.",
+      "findings": [
+        {
+          "severity": "high",
+          "file": "src/agent_loop_lab/research_runner.py",
+          "evidence": "A worker admits a task and records its reservation under `gate`, then releases the gate and awaits `rate.acquire()`. While it waits, `refresh()` or another worker can set `stop_reason` to `token_destroyed`, `quota_unavailable`, `unsettled_charge`, or another fatal condition. There is no recheck before `attempt_started`, so an already-admitted task can still be dispatched after the coordinator has decided to stop, contrary to the unsettled-charge comment and the token-safety warning.",
+          "recommendation": "After `rate.acquire()`, recheck `stop_reason` while holding `gate`; if stopped, remove the active reservation, wake capacity waiters, emit a skipped event, and leave the task undispatched. The supplied patch makes this narrow change without altering tasks, failures, or retry policy."
+        },
+        {
+          "severity": "medium",
+          "file": "docs/RESEARCH_V012.md",
+          "evidence": "The documentation says strategy summaries are formed at case level, but `summarize_runs` computes observed counts, `success_rate`, `family_macro`, `by_family`, field/evidence means, stale-answer counts, and transport-failure counts over observed run records. Only complete-case success rates, pass^k estimates, bootstrap intervals, and paired differences are case-level. With missing cells, the run-level family summaries need not give each case equal weight.",
+          "recommendation": "Correct the documentation to distinguish case-level inferential quantities from run-level descriptive quantities. The supplied documentation edit does not change the frozen experiment or its outputs."
+        },
+        {
+          "severity": "medium",
+          "file": "src/agent_loop_lab/research_runner.py",
+          "evidence": "The request sends only model, messages, streaming options, and `max_tokens`; `ResearchConfig` has no temperature, top-p, seed, or other sampling setting. Consequently, the source does not establish whether identical repeated payloads are stochastic, deterministic, or stable across relay changes. The `pass_k` implementation is mathematically appropriate under independent/exchangeable repeats, but that condition is not established here.",
+          "recommendation": "For the frozen run, do not change requests retroactively. Interpret pass^k as conditional on the relay's actual repeat behavior and report observed repeat variation. Future experiments should explicitly freeze and fingerprint supported sampling parameters."
+        },
+        {
+          "severity": "medium",
+          "file": "src/agent_loop_lab/research_runner.py",
+          "evidence": "Resume identity checks only the API-key hash and task fingerprints. The checkpoint does not record or compare `base_url`, while task fingerprints and `score_checkpoint` include model and `max_tokens` but not outcome-affecting execution settings such as `timeout_seconds`. A checkpoint can therefore be resumed against another endpoint using the same key, or with a changed timeout, without rejection. Full configs are logged for later runs, but the scorer does not enforce consistency across them.",
+          "recommendation": "Bind future checkpoints to a canonical endpoint hash and explicitly chosen outcome-affecting execution settings, while documenting any intentionally mutable settings such as `retry_unknown`. Existing checkpoints cannot be retroactively proven endpoint-consistent from the supplied data, so this should be audited rather than silently migrated."
+        },
+        {
+          "severity": "low",
+          "file": "src/agent_loop_lab/research_evaluation.py",
+          "evidence": "`score_checkpoint` calls `score_answer` with the frozen task messages even for failed, unknown, or unfinished attempts. `score_answer` always computes evidence retention from those messages, and `summarize_runs` averages it over all observed records. Thus an attempt that never reached the model can have evidence retention of 1.0. This is valid if the intended metric is planned-payload retention, but not if it is interpreted as confirmed model receipt.",
+          "recommendation": "Document the metric as frozen-payload evidence retention and, if useful, report it separately for completed and non-completed attempts. Do not change the frozen score definition without an explicit metric decision."
+        },
+        {
+          "severity": "low",
+          "file": "docs/RESEARCH_V012.md",
+          "evidence": "The supplied files do not contain paper text, reference snapshots, gateway responses, manifests, checkpoints, or score artifacts supporting the claims that the three references were verified, that the gateway had the stated quota/RPM/destruction behavior, or that the pilot numbers are correct. The tau-bench attribution is also not accompanied by a supplied reference. These claims are therefore uncertain from the available source, although the documentation appropriately avoids claiming reproduction of the cited results.",
+          "recommendation": "Retain these as external claims unless their verification artifacts are available. Add bibliographic metadata or snapshots for the papers and preserve the relevant gateway response and pilot artifacts; otherwise soften the word `verified`."
+        }
+      ],
+      "edits": [
+        {
+          "path": "src/agent_loop_lab/research_runner.py",
+          "old": "                if not admitted:\n                    continue\n                await rate.acquire()\n                attempt_id = uuid4().hex",
+          "new": "                if not admitted:\n                    continue\n                await rate.acquire()\n                async with gate:\n                    if stop_reason is not None:\n                        active_reservations.pop(task.task_id, None)\n                        capacity_changed.set()\n                        emit(\"task_skipped\", task_id=task.task_id, reason=stop_reason)\n                        continue\n                attempt_id = uuid4().hex"
+        },
+        {
+          "path": "docs/RESEARCH_V012.md",
+          "old": "The case is the statistical cluster. Repeats are nested within cases rather\nthan treated as independent cases. Strategy summaries and paired differences\nare formed at case level, and bootstrap intervals resample case clusters\n(default 2,000 samples with the manifest seed). Reports retain planned,\nobserved, and unobserved counts, complete paired cases, family results,\nfield/evidence measures, stale answers, transport failures, `pass_k`, and\nattempt/usage diagnostics.",
+          "new": "The case is the statistical cluster. Repeats are nested within cases rather\nthan treated as independent cases. Complete-case success rates, `pass_k`\nestimates, and paired differences are formed at case level, and bootstrap\nintervals resample case clusters (default 2,000 samples with the manifest\nseed). Observed counts and success rates, family summaries, field/evidence\nmeans, stale-answer counts, and transport-failure counts remain run-level\ndescriptive statistics. Reports retain planned, observed, and unobserved\ncounts, complete paired cases, family results, field/evidence measures,\nstale answers, transport failures, `pass_k`, and attempt/usage diagnostics."
+        }
+      ],
+      "validation": [],
+      "limitations": [
+        "This was a static audit; no tests, network calls, or artifact validation were performed.",
+        "The supplied source omits `context.py`, `chat_model.py`, `models.py`, builder/scoring CLIs, manifests, checkpoints, and result artifacts, so serialization behavior and actual frozen-artifact integrity could not be verified.",
+        "Complete-case intervals are conditional on cases complete across all requested strategies. The implementation reports incomplete and unobserved counts but provides no bounds or sensitivity analysis for missing-not-at-random outcomes.",
+        "The pass^k formula is correct conditional on independent/exchangeable repeats, but the supplied runner does not establish that assumption.",
+        "External paper, gateway, and pilot claims could not be independently verified from the supplied files."
+      ]
+    },
+    "integration_decision": "runner stop-state recheck and statistical wording applied: 8a704ea; other findings documented as limitations"
+  },
+  {
+    "task_id": "review-expiry-backward-compatibility",
+    "attempt_id": "4fcc47f48879474fb661555a213beff6",
+    "status": "completed",
+    "error": null,
+    "usage": {
+      "completion_tokens": 9604,
+      "prompt_tokens": 7854,
+      "reasoning_tokens": 8890,
+      "total_tokens": 17458
+    },
+    "public_report": {
+      "decision": "decline",
+      "evidence": [
+        "The existing test `tests/test_long_term_memory.py::test_search_is_owner_scoped_and_excludes_expired_records` deliberately constructs an already-expired root with `valid_from=None` and `created_at` omitted, then passes it to the public `InMemoryLongTermMemoryStore.remember` API. Acceptance by `remember` is therefore part of the test's setup contract, not merely an incidental detail.",
+        "The proposed `normalized()` check would compare the newly generated `created_at` with the past `expires_at` and raise `ValueError`. Both stores call `record.normalized()` inside `remember`, so the existing test would raise during setup rather than reach its search assertion.",
+        "Current `_rank` semantics are coherent for this record: its implicit start is `created_at`, and liveness requires both `created_at <= as_of` and `expires_at > as_of`. When `expires_at < created_at`, no instant satisfies both predicates, so the record is never returned by `search` or `list`, exactly matching the existing test's expected exclusion.",
+        "Never having a live instant is not uniformly treated as invalid by the implementation. `MemoryRecord.__post_init__` permits `valid_from == expires_at` because it rejects only `start > expires_at`, and `_prepare_revision` permits `effective_at == predecessor_start`, which closes the predecessor at its start and creates an empty half-open interval.",
+        "The source comment says `valid_from=None` preserves legacy records whose validity starts at `created_at`. The documentation likewise defines liveness and says `get` returns inactive versions for audit, but it does not require every stored version to have a nonempty validity interval or prohibit ingesting an already-expired root.",
+        "The inability to revise such a record follows from the documented requirement that `effective_at` be at or after the predecessor start and strictly before its expiry. With expiry before start, no valid effective instant exists; no supplied requirement says every expired or never-live root must remain revisable.",
+        "There is an asymmetry because explicitly supplied `valid_from` values later than `expires_at` are rejected while the implicit-start path is not. That asymmetry may warrant policy clarification, but it does not override the existing public-store test that directly exercises the latter behavior."
+      ],
+      "recommendation": "Decline the previous patch as a backwards-incompatible behavior change rather than a justified low-risk validation fix. Preserve acceptance of roots with omitted `valid_from` and an already-past `expires_at`, and leave the existing test unchanged. Such records can remain stored as inactive audit versions while being excluded from every `search`/`list` instant. If maintainers eventually want to require ordered, nonempty intervals for all new writes, treat that as an explicit compatibility decision or versioned change, assess legacy and HTTP ingestion, and preserve an existing ingestion path; do not alter the current test merely to bless the stricter semantics. A documentation clarification would be safer than the proposed rejection, but no source edit is warranted from the supplied evidence.",
+      "edits": [],
+      "limitations": [
+        "Static inspection only; no tests, shell commands, or patch application were performed.",
+        "The supplied materials do not include the HTTP implementation, complete request schema, changelog, or compatibility policy, so HTTP-specific impact cannot be independently established. The direct store-level incompatibility is nevertheless visible in the supplied code and test.",
+        "The source does not explain why explicit and implicit validity starts receive different ordering validation; this review treats the existing public API test as compatibility evidence rather than assuming its setup is accidental."
+      ]
+    },
+    "integration_decision": "accepted no-code-change recommendation"
+  },
+  {
+    "task_id": "test-dispatch-stop-race",
+    "attempt_id": "f8fe0ce7865f4c45a70e228b8eeb6d68",
+    "status": "unknown_charge",
+    "error": "invalid_output",
+    "usage": {
+      "completion_tokens": null,
+      "prompt_tokens": null,
+      "reasoning_tokens": null,
+      "total_tokens": null
+    },
+    "public_report": {
+      "summary": "Adds a deterministic isolated-asyncio regression module with explicit Events and controlled rate limiting, transport, quota, and clock fakes. It proves uncertain-charge and fatal completions prevent an already-admitted rate waiter from reaching attempt_started, exercises reservation/capacity waiting, and confirms normal completion still dispatches all queued tasks.",
+      "edits": [
+        {
+          "path": "tests/test_research_dispatch_regressions.py",
+          "old": "",
+          "new": "'''Deterministic regressions for dispatch after rate-limit admission.'''\n\nfrom __future__ import annotations\n\nimport asyncio\nimport json\nfrom pathlib import Path\nimport sys\nimport tempfile\nimport unittest\nfrom unittest.mock import patch\n\nsys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))\n\nimport agent_loop_lab.research_runner as research_runner\nfrom agent_loop_lab.research_runner import (\n    ResearchConfig,\n    ResearchTask,\n    StreamResult,\n    run_research,\n)\n\n\nEVENT_TIMEOUT_SECONDS = 10\n\n\nclass BlockingClock:\n    '''Prevents heartbeat sleeps from introducing wall-clock delays.'''\n\n    def monotonic(self) -> float:\n        return 0.0\n\n    async def sleep(self, seconds: float) -> None:\n        await asyncio.Event().wait()\n\n\nclass ControlledRateLimiter:\n    '''Allows one request and holds the second acquire until explicitly released.'''\n\n    def __init__(self, rpm, clock):\n        self.rpm = rpm\n        self.clock = clock\n        self.acquire_count = 0\n        self.waiter_blocked = asyncio.Event()\n        self.release_waiter = asyncio.Event()\n\n    async def acquire(self):\n        self.acquire_count += 1\n        if self.acquire_count == 2:\n            self.waiter_blocked.set()\n            await self.release_waiter.wait()\n\n\nclass ControlledGateway:\n    def __init__(self, remaining=10_000_000):\n        self.remaining = remaining\n        self.calls = 0\n        self.capacity_waiter_checked = asyncio.Event()\n        self.post_first_capacity_checked = asyncio.Event()\n\n    async def quota(self):\n        self.calls += 1\n        # The initial read plus one admission check for each of three workers\n        # means call four is the third worker's capacity check.\n        if self.calls == 4:\n            self.capacity_waiter_checked.set()\n        if self.calls == 5:\n            self.post_first_capacity_checked.set()\n        return {\n            'status': 'active',\n            'quota_tokens': self.remaining,\n            'used_tokens': 0,\n            'remaining_tokens': self.remaining,\n            'request_count': 0,\n        }\n\n\ndef completed_result(total_tokens=200):\n    return StreamResult(\n        content='Public research result',\n        finish_reason='stop',\n        usage={\n            'prompt_tokens': total_tokens,\n            'completion_tokens': 0,\n            'total_tokens': total_tokens,\n            'reasoning_tokens': 0,\n        },\n    )\n\n\nclass ControlledTransport:\n    '''Blocks the first request and makes any later dispatch observable.'''\n\n    def __init__(self, first_result):\n        self.first_result = first_result\n        self.calls = []\n        self.first_started = asyncio.Event()\n        self.finish_first = asyncio.Event()\n\n    async def request(self, research_task, config):\n        self.calls.append(research_task.task_id)\n        if len(self.calls) == 1:\n            self.first_started.set()\n            await self.finish_first.wait()\n            return self.first_result\n        return completed_result()\n\n\nclass DispatchRegressionTests(unittest.IsolatedAsyncioTestCase):\n    async def asyncSetUp(self):\n        self.directory = tempfile.TemporaryDirectory()\n        self.addCleanup(self.directory.cleanup)\n        self.path = Path(self.directory.name) / 'research.jsonl'\n\n    @staticmethod\n    async def _wait(event):\n        # This is only a deadlock guard; ordering is controlled by Events.\n        await asyncio.wait_for(event.wait(), timeout=EVENT_TIMEOUT_SECONDS)\n\n    @staticmethod\n    def _event_ids(events, event_name):\n        return [event['task_id'] for event in events if event['event'] == event_name]\n\n    def _records(self):\n        return [\n            json.loads(line)\n            for line in self.path.read_text(encoding='utf-8').splitlines()\n        ]\n\n    @staticmethod\n    def _scenario():\n        tasks = tuple(\n            ResearchTask(\n                f'task-{index}',\n                'paper_analysis',\n                ({'role': 'user', 'content': 'Compare the cited methods and their limitations.'},),\n            )\n            for index in range(3)\n        )\n        base = ResearchConfig(\n            concurrency=3,\n            rpm=1,\n            max_tokens=2048,\n            reserve_tokens=0,\n        )\n        reservation = tasks[0].reservation(base)\n        # Exactly two reservations fit, so task-2 must wait on capacity while\n        # task-0 is in flight and task-1 is admitted but rate-waiting.\n        config = ResearchConfig(\n            concurrency=3,\n            rpm=1,\n            max_tokens=2048,\n            reserve_tokens=0,\n            budget_tokens=2 * reservation,\n        )\n        return tasks, config, reservation\n\n    async def _assert_stop_prevents_waiter_dispatch(\n        self, first_result, *, expected_status, expected_stop_reason\n    ):\n        tasks, config, reservation = self._scenario()\n        gateway = ControlledGateway()\n        transport = ControlledTransport(first_result)\n        events = []\n        first_finished = asyncio.Event()\n\n        def on_event(event):\n            events.append(event)\n            if event['event'] == 'task_finished' and event['task_id'] == 'task-0':\n                first_finished.set()\n\n        limiters = []\n\n        def make_limiter(rpm, clock):\n            limiter = ControlledRateLimiter(rpm, clock)\n            limiters.append(limiter)\n            return limiter\n\n        runner = None\n        limiter = None\n        with patch.object(research_runner, 'RateLimiter', make_limiter):\n            runner = asyncio.create_task(\n                run_research(\n                    tasks,\n                    config,\n                    self.path,\n                    api_key='test-api-key',\n                    base_url='http://gateway.test/v1',\n                    transport=transport,\n                    quota_reader=gateway.quota,\n                    clock=BlockingClock(),\n                    on_event=on_event,\n                )\n            )\n            try:\n                await self._wait(transport.first_started)\n                self.assertEqual(len(limiters), 1)\n                limiter = limiters[0]\n                await self._wait(limiter.waiter_blocked)\n                await self._wait(gateway.capacity_waiter_checked)\n\n                # task-1 reached rate.acquire only after admission. The budget\n                # then forces task-2 to wait on the two active reservations.\n                self.assertEqual(limiter.acquire_count, 2)\n                self.assertEqual(gateway.calls, 4)\n                self.assertEqual(transport.calls, ['task-0'])\n                self.assertEqual(self._event_ids(events, 'task_started'), ['task-0'])\n                self.assertEqual(self._event_ids(events, 'task_skipped'), [])\n\n                blocked_records = self._records()\n                blocked_started = [\n                    row for row in blocked_records if row['event'] == 'attempt_started'\n                ]\n                self.assertEqual(\n                    [(row['task_id'], row['reservation_tokens']) for row in blocked_started],\n                    [('task-0', reservation)],\n                )\n                self.assertEqual(\n                    [row for row in blocked_records if row['event'] == 'attempt_finished'],\n                    [],\n                )\n\n                transport.finish_first.set()\n                await self._wait(first_finished)\n\n                # task_finished is emitted after the first worker updates\n                # stop_reason and capacity under gate. Only now release the\n                # admitted rate waiter, targeting the original race window.\n                finished_event = next(\n                    event\n                    for event in events\n                    if event['event'] == 'task_finished' and event['task_id'] == 'task-0'\n                )\n                self.assertEqual(finished_event['status'], expected_status)\n                finished_rows = [\n                    row for row in self._records() if row['event'] == 'attempt_finished'\n                ]\n                self.assertEqual([row['task_id'] for row in finished_rows], ['task-0'])\n                self.assertEqual(finished_rows[0]['status'], expected_status)\n                self.assertEqual(\n                    finished_rows[0]['uncertain_reserved_tokens'],\n                    reservation if expected_status == 'unknown_charge' else 0,\n                )\n\n                limiter.release_waiter.set()\n                summary = await asyncio.wait_for(runner, timeout=EVENT_TIMEOUT_SECONDS)\n\n                expected_unknown_charge = int(expected_status == 'unknown_charge')\n                expected_failed = int(expected_status == 'failed')\n                self.assertEqual(transport.calls, ['task-0'])\n                self.assertEqual(summary['tasks'], 3)\n                self.assertEqual(summary['completed'], 0)\n                self.assertEqual(summary['failed'], expected_failed)\n                self.assertEqual(summary['unknown_charge'], expected_unknown_charge)\n                self.assertEqual(summary['not_attempted'], 2)\n                self.assertEqual(summary['received_total_tokens'], 0)\n                self.assertEqual(\n                    summary['uncertain_reserved_tokens'],\n                    reservation if expected_status == 'unknown_charge' else 0,\n                )\n                self.assertEqual(summary['stop_reason'], expected_stop_reason)\n\n                final_records = self._records()\n                self.assertEqual(\n                    [\n                        (row['task_id'], row['reservation_tokens'])\n                        for row in final_records\n                        if row['event'] == 'attempt_started'\n                    ],\n                    [('task-0', reservation)],\n                )\n                self.assertEqual(\n                    [\n                        row['task_id']\n                        for row in final_records\n                        if row['event'] == 'attempt_finished'\n                    ],\n                    ['task-0'],\n                )\n                self.assertEqual(final_records[-1]['event'], 'run_finished')\n\n                skipped = [\n                    event for event in events if event['event'] == 'task_skipped'\n                ]\n                self.assertEqual(len(skipped), 2)\n                self.assertEqual(\n                    {(event['task_id'], event['reason']) for event in skipped},\n                    {\n                        ('task-1', expected_stop_reason),\n                        ('task-2', expected_stop_reason),\n                    },\n                )\n                self.assertEqual(self._event_ids(events, 'task_started'), ['task-0'])\n                self.assertEqual(self._event_ids(events, 'task_finished'), ['task-0'])\n            finally:\n                transport.finish_first.set()\n                if limiter is not None:\n                    limiter.release_waiter.set()\n                if runner is not None:\n                    if not runner.done():\n                        runner.cancel()\n                    await asyncio.gather(runner, return_exceptions=True)\n\n    async def test_uncertain_charge_stops_already_admitted_rate_waiter(self):\n        await self._assert_stop_prevents_waiter_dispatch(\n            StreamResult(\n                content='partial public text',\n                error='transport_timeout',\n                uncertain_charge=True,\n            ),\n            expected_status='unknown_charge',\n            expected_stop_reason='unsettled_charge',\n        )\n\n    async def test_fatal_failure_stops_already_admitted_rate_waiter(self):\n        await self._assert_stop_prevents_waiter_dispatch(\n            StreamResult(\n                error='token_destroyed',\n                status_code=403,\n                uncertain_charge=False,\n            ),\n            expected_status='failed',\n            expected_stop_reason='token_destroyed',\n        )\n\n    async def test_normal_completion_keeps_rate_and_capacity_dispatch_intact(self):\n        tasks, config, reservation = self._scenario()\n        gateway = ControlledGateway()\n        transport = ControlledTransport(completed_result())\n        events = []\n        first_finished = asyncio.Event()\n\n        def on_event(event):\n            events.append(event)\n            if event['event'] == 'task_finished' and event['task_id'] == 'task-0':\n                first_finished.set()\n\n        limiters = []\n\n        def make_limiter(rpm, clock):\n            limiter = ControlledRateLimiter(rpm, clock)\n            limiters.append(limiter)\n            return limiter\n\n        runner = None\n        limiter = None\n        with patch.object(research_runner, 'RateLimiter', make_limiter):\n            runner = asyncio.create_task(\n                run_research(\n                    tasks,\n                    config,\n                    self.path,\n                    api_key='test-api-key',\n                    base_url='http://gateway.test/v1',\n                    transport=transport,\n                    quota_reader=gateway.quota,\n                    clock=BlockingClock(),\n                    on_event=on_event,\n                )\n            )\n            try:\n                await self._wait(transport.first_started)\n                self.assertEqual(len(limiters), 1)\n                limiter = limiters[0]\n                await self._wait(limiter.waiter_blocked)\n                await self._wait(gateway.capacity_waiter_checked)\n\n                self.assertEqual(limiter.acquire_count, 2)\n                self.assertEqual(gateway.calls, 4)\n                self.assertEqual(transport.calls, ['task-0'])\n                self.assertEqual(self._event_ids(events, 'task_started'), ['task-0'])\n                self.assertEqual(self._event_ids(events, 'task_skipped'), [])\n\n                transport.finish_first.set()\n                await self._wait(first_finished)\n                await self._wait(gateway.post_first_capacity_checked)\n\n                # task-2 woke after task-0 settled, but task-1's active\n                # reservation still prevents it from being admitted.\n                self.assertEqual(gateway.calls, 5)\n                self.assertEqual(limiter.acquire_count, 2)\n                self.assertEqual(transport.calls, ['task-0'])\n                self.assertEqual(self._event_ids(events, 'task_started'), ['task-0'])\n                self.assertEqual(self._event_ids(events, 'task_finished'), ['task-0'])\n                self.assertEqual(self._event_ids(events, 'task_skipped'), [])\n\n                settled_records = self._records()\n                self.assertEqual(\n                    [\n                        row['task_id']\n                        for row in settled_records\n                        if row['event'] == 'attempt_started'\n                    ],\n                    ['task-0'],\n                )\n                self.assertEqual(\n                    [\n                        row['task_id']\n                        for row in settled_records\n                        if row['event'] == 'attempt_finished'\n                    ],\n                    ['task-0'],\n                )\n\n                limiter.release_waiter.set()\n                summary = await asyncio.wait_for(runner, timeout=EVENT_TIMEOUT_SECONDS)\n\n                expected_ids = ['task-0', 'task-1', 'task-2']\n                self.assertEqual(transport.calls, expected_ids)\n                self.assertEqual(limiter.acquire_count, 3)\n                self.assertEqual(summary['tasks'], 3)\n                self.assertEqual(summary['completed'], 3)\n                self.assertEqual(summary['failed'], 0)\n                self.assertEqual(summary['unknown_charge'], 0)\n                self.assertEqual(summary['not_attempted'], 0)\n                self.assertEqual(summary['received_total_tokens'], 600)\n                self.assertEqual(summary['uncertain_reserved_tokens'], 0)\n                self.assertIsNone(summary['stop_reason'])\n\n                final_records = self._records()\n                self.assertEqual(\n                    [\n                        (row['task_id'], row['reservation_tokens'])\n                        for row in final_records\n                        if row['event'] == 'attempt_started'\n                    ],\n                    [(task_id, reservation) for task_id in expected_ids],\n                )\n                self.assertEqual(\n                    [\n                        (row['task_id'], row['status'])\n                        for row in final_records\n                        if row['event'] == 'attempt_finished'\n                    ],\n                    [(task_id, 'completed') for task_id in expected_ids],\n                )\n                self.assertEqual(final_records[-1]['event'], 'run_finished')\n                self.assertEqual(self._event_ids(events, 'task_started'), expected_ids)\n                self.assertEqual(self._event_ids(events, 'task_finished'), expected_ids)\n                self.assertEqual(self._event_ids(events, 'task_skipped'), [])\n            finally:\n                transport.finish_first.set()\n                if limiter is not None:\n                    limiter.release_waiter.set()\n                if runner is not None:\n                    if not runner.done():\n                        runner.cancel()\n                    await asyncio.gather(runner, return_exceptions=True)\n\n\nif __name__ == '__main__':\n    unittest.main()\n"
+        }
+      ],
+      "validation": [],
+      "limitations": [
+        "The new tests were not executed in this response; no runtime results are claimed."
+      ]
+    },
+    "integration_decision": "complete public JSON recovered from invalid_output; applied with subsequent fixture fix; receipt remains unknown_charge"
+  },
+  {
+    "task_id": "fix-regression-rate-limiter-double",
+    "attempt_id": "77beabd3c060416f904a2352ab54769c",
+    "status": "completed",
+    "error": null,
+    "usage": {
+      "completion_tokens": 352,
+      "prompt_tokens": 537,
+      "reasoning_tokens": 275,
+      "total_tokens": 889
+    },
+    "public_report": {
+      "summary": "Initialize the test double's compatible starts collection so production rate.starts.extend(...) succeeds before dispatch.",
+      "edits": [
+        {
+          "path": "tests/test_research_dispatch_regressions.py",
+          "old": "        self.acquire_count = 0\n",
+          "new": "        self.acquire_count = 0\n        self.starts = []\n"
+        }
+      ],
+      "validation": [],
+      "limitations": []
+    },
+    "integration_decision": "applied; all 247 unit tests passed"
+  },
+  {
+    "task_id": "write-final-research-results",
+    "attempt_id": "f29a10b8fcb54befbdfbcb012a1d85c1",
+    "status": "completed",
+    "error": null,
+    "usage": {
+      "completion_tokens": 31439,
+      "prompt_tokens": 12194,
+      "reasoning_tokens": 29365,
+      "total_tokens": 43633
+    },
+    "public_report": {
+      "summary": "Prepared the final V0.12 results update across the three requested files, preserving existing installation, memory, API, and research guidance while adding measured results, limitations, validation, and an experiment data index.",
+      "edits": [
+        {
+          "path": "README.md",
+          "old": "The dry run makes no gateway call. The live command requires configured\ncredentials; its checkpoint is resumable, and scoring keeps the first dispatched\nattempt as the scored attempt. See [V0.12 research notes](docs/RESEARCH_V012.md)\nfor the extra-long command, accounting, clustered statistics, citations, and\npending results.",
+          "new": "The dry run makes no gateway call. The live command requires configured\ncredentials; its checkpoint is resumable, and scoring keeps the first dispatched\nattempt as the scored attempt. Primary collection is closed: the main run is\ncomplete, while the long run is budget-limited. Main observed all 1,440 planned\ntasks; long observed 1,150 of 1,152. Strict first-attempt success was 342/360\nfull, 130/360 recent, 341/360 query_evidence, and 0/360 no_context in main; long\nwas 273/286, 54/288, 275/288, and 0/288, respectively. See [V0.12 research\nnotes](docs/RESEARCH_V012.md) and the [experiment data\nindex](docs/experiments/v012-2026-12-15/README.md) for case-clustered intervals,\npass^k, token diagnostics, limitations, and artifacts."
+        },
+        {
+          "path": "docs/RESEARCH_V012.md",
+          "old": "## Exploratory pilot and pending runs",
+          "new": "## Exploratory pilot and final results"
+        },
+        {
+          "path": "docs/RESEARCH_V012.md",
+          "old": "remain pending. No final\nmain or extra-long results are stated here. Add only verified final results\nafter this marker:\n\n<!-- FINAL_RESEARCH_RESULTS -->",
+          "new": "are closed. Primary data collection is closed: main is complete and long is\nbudget-limited.\n\n<!-- FINAL_RESEARCH_RESULTS -->\n\n### Final measured results\n\nThis is an original synthetic benchmark inspired by the nine papers in the\n[provenance record](experiments/v012-2026-12-15/paper-provenance.json), not a\nreproduction of their benchmarks or evidence of general equivalence.\n\nMain planned/observed/unobserved tasks were 1,440/1,440/0; long was\n1,152/1,150/2. No additional attempts were dispatched. Main recorded 1,416\ncompleted, 19 failed, and 5 unknown-charge first attempts; long recorded 1,132,\n10, and 8. Failed and unknown first attempts remain in the observed strict\nsuccess denominators.\n\n|Run|Strategy|Strict first-attempt success|Run rate|Complete-case rate [95% CI]|pass^1/pass^3|\n|---|---|---:|---:|---:|---:|\n|main|full|342/360|0.950|0.950 [0.917,0.978]|0.950/0.908|\n|main|recent|130/360|0.361|0.361 [0.278,0.450]|0.361/0.358|\n|main|query_evidence|341/360|0.947|0.947 [0.917,0.975]|0.947/0.892|\n|main|no_context|0/360|0.000|0.000 [0.000,0.000]|0.000/0.000|\n|long|full|273/286|0.955|0.954 [0.916,0.986]|0.954/0.916|\n|long|recent|54/288|0.188|0.189 [0.116,0.263]|0.189/0.189|\n|long|query_evidence|275/288|0.955|0.965 [0.944,0.986]|0.965/0.905|\n|long|no_context|0/288|0.000|0.000 [0.000,0.000]|0.000/0.000|\n\nRun rates are run-level descriptive statistics. Complete-case rates and paired\ndifferences are case-level; intervals resample case clusters. There are 120\nmain and 95 long complete paired cases.\n\nPaired differences (case-level mean [95% CI]) were main: full minus recent\n0.589 [0.503,0.669], query_evidence minus recent 0.586 [0.503,0.667], and\nno_context minus recent -0.361 [-0.450,-0.275]; long: 0.765 [0.681,0.846],\n0.775 [0.695,0.853], and -0.189 [-0.274,-0.116], respectively.\n\n`pass^k` is the case-level estimate that all k repeats succeeded, not\n`pass@k`. Repeat independence is unverified: provider sampling defaults were\nused, with temperature, `top_p`, and seed not explicitly set.\n\nMean frozen-payload evidence retention for full/recent/query_evidence/no_context\nwas 1.000/0.392/1.000/0.000 in main and 1.000/0.188/1.000/0.000 in long. This\nmeasures the frozen request payload, not confirmed receipt by the model.\n\nProvider-reported received prompt tokens with known usage were:\n\n|Strategy|Main mean (range;n)|Long mean (range;n)|\n|---|---|---|\n|full|3,015.27 (2,728–3,384;359)|85,162.17 (74,708–98,605;282)|\n|recent|1,483.85 (263–2,286;358)|1,485.23 (264–2,337;287)|\n|query_evidence|1,893.06 (1,585–2,286;359)|1,885.93 (1,557–2,317;287)|\n|no_context|269.96 (260–282;358)|269.87 (259–282;286)|\n\nFive main and eight long attempts lacked total usage; missing usage remains\n`null`/unknown. Summary aggregation contributes zero for missing numeric usage,\nwhich is not evidence of zero charge; a lost response can still be charged\nunseen. `reasoning_tokens` is already included in completion tokens and is not\nadded again.\n\n### Limits\n\nThe base URL changed from `http://10.219.177.125:18080/v1` to\n`http://192.168.0.202:18080/v1` during collection. Checkpoint fingerprints do\nnot bind endpoint identity, and backend identity was not independently\nattested. These results are descriptive for this synthetic setup, not causal or\nproduction-readiness evidence. See the [data\nindex](experiments/v012-2026-12-15/README.md) for artifacts, validation, and\nquota refresh status."
+        },
+        {
+          "path": "docs/experiments/v012-2026-12-15/README.md",
+          "old": "",
+          "new": "# V0.12 experiment data index\n\nThis directory records the closed MiniMax-M4 primary experiment. Main is\ncomplete; long is budget-limited. It is an original synthetic benchmark inspired\nby nine papers, not their reproduction or a claim of general equivalence.\n\n## Run inventory\n\n|Run|Status|Planned|Observed|Unobserved|\n|---|---|---:|---:|---:|\n|main|complete|1,440|1,440|0|\n|long|budget_limited|1,152|1,150|2|\n\nThe two unobserved long task IDs are:\n\n- `structured_record-20261218-0095-d2048__full__r1`\n- `structured_record-20261218-0095-d2048__full__r2`\n\nObserved first-attempt denominators retain failed and unknown-charge attempts.\nThe scored record is the first dispatched attempt; retries never replace it.\n\n## Artifacts\n\n- [Reported metrics](reported-metrics.json)\n- [Nine-paper provenance](paper-provenance.json)\n- [Compact snapshots](compact-snapshots.json)\n- [Scored runs](scored-runs.jsonl), including public content\n- [Public reviews](public-reviews.json); some responses were recovered from failed streams\n- [Execution notes](execution-notes.json)\n- [Quota](quota.json); orchestration refreshes it after all calls, so final used and remaining quota are not stated here\n\n## Validation and limits\n\nRecorded validation: 247 offline unit tests and 3/3 deterministic evals passed;\ncurrent code commits were pushed and CI passed. Evidence retention is measured\non frozen request payloads, not confirmed model receipt. `pass^k` means all k\nrepeats succeeded, not `pass@k`; repeat independence is unverified because\nprovider sampling defaults were used. The gateway address changed during\ncollection, checkpoint fingerprints do not bind endpoint identity, and backend\nidentity was not independently attested. Results are descriptive, not causal or\nproduction-readiness evidence."
+        }
+      ],
+      "validation": [
+        "No tests or filesystem operations were run in this response; validation statements in the edits reproduce supplied facts.",
+        "The README and research-note replacement anchors are exact supplied excerpts; the experiment README is represented as a new file."
+      ],
+      "limitations": [
+        "Artifact paths requested but not included in the supplied source could not be checked for existence.",
+        "Final used and remaining quota are intentionally omitted until quota.json is refreshed."
+      ]
+    },
+    "integration_decision": "applied exact edits; final artifact links checked locally"
+  },
+  {
+    "task_id": "verify-final-results-docs",
+    "attempt_id": "991fbe7b3ac341e6928360316e7a7214",
+    "status": "completed",
+    "error": null,
+    "usage": {
+      "completion_tokens": 11731,
+      "prompt_tokens": 9456,
+      "reasoning_tokens": 11139,
+      "total_tokens": 21187
+    },
+    "public_report": {
+      "summary": "Independent source-level QA found the reported final metrics, rounded intervals, denominators, failure and missingness disclosures, pass^k interpretation, evidence retention, and prompt-token summaries consistent with reported-metrics.json. Corrected the README's two nonexistent bundled-artifact links by linking the actual separate main and long files. No data, production code, or duplicate bundle files were changed.",
+      "findings": [
+        "The README linked to compact-snapshots.json and scored-runs.jsonl, neither of which exists in the supplied directory inventory. The actual artifacts are main-snapshot.json, long-snapshot.json, main-scores.jsonl, and long-scores.jsonl.",
+        "No concrete numeric discrepancy was found in the final main/long results against reported-metrics.json."
+      ],
+      "edits": [
+        {
+          "path": "docs/experiments/v012-2026-12-15/README.md",
+          "old": "- [Compact snapshots](compact-snapshots.json)",
+          "new": "- [Main compact snapshot](main-snapshot.json)\n- [Long compact snapshot](long-snapshot.json)"
+        },
+        {
+          "path": "docs/experiments/v012-2026-12-15/README.md",
+          "old": "- [Scored runs](scored-runs.jsonl), including public content",
+          "new": "- [Main scored runs](main-scores.jsonl), including public content\n- [Long scored runs](long-scores.jsonl), including public content"
+        }
+      ],
+      "validation": [
+        "Reconciled main planned/observed/status counts: 1,440 observed equals 1,416 completed plus 19 failed plus 5 unknown-charge attempts. Long has 1,152 planned, 1,150 observed, and 2 unobserved; 1,150 equals 1,132 completed plus 10 failed plus 8 unknown-charge attempts.",
+        "Compared every final table count, run rate, complete-case rate, rounded 95% CI, and pass^1/pass^3 value with reported-metrics.json; all agree at the displayed precision.",
+        "Compared all six paired differences and rounded CIs, both evidence-retention rows, and all provider prompt-token means, ranges, and known-usage counts; all agree with reported-metrics.json.",
+        "Confirmed the documented pass^k meaning, first-attempt scoring policy, missing-total-usage counts, reasoning-token treatment, and failure/unknown denominator disclosures against the supplied metrics.",
+        "Checked the replacement targets against the supplied actual directory inventory; each new link names an existing main or long artifact."
+      ],
+      "limitations": [
+        "Validation was limited to the supplied document text, reported-metrics.json, and directory inventory; the contents of the snapshots, score files, pilot summaries, execution notes, provenance record, and public reviews were not independently inspected.",
+        "quota.json is not in the supplied current inventory and is described as forthcoming; its prospective link and the frozen quota policy were left unchanged.",
+        "External reference URLs and operational defaults not represented in reported-metrics.json were not independently verified."
+      ]
+    },
+    "integration_decision": "applied exact edits; final artifact links checked locally"
+  }
+]

@@ -1,0 +1,65 @@
+[
+  {
+    "id": "retention",
+    "title": "Testing Context Compression for Long AI Agent Runs: An Evidence-Retention Benchmark",
+    "url": "https://arxiv.org/abs/2612.22551",
+    "extracted_text_sha256": "4afa3c54202b1e60baefc80f8c78e0bb5e89821d83512bb84346b9d9c56b58a6",
+    "bytes": 90209
+  },
+  {
+    "id": "endless",
+    "title": "Endless-Harness:Parallel Context Management and On-Demand Skill Routing for Long-Horizon Agents",
+    "url": "https://arxiv.org/abs/2612.22220",
+    "extracted_text_sha256": "34423417fc31af3b45848a13b601e26608025fb7df44dd88ded11874c43dbd6f",
+    "bytes": 21978
+  },
+  {
+    "id": "dgma",
+    "title": "A Second Opinion for Memory: Label-Free Error Stratificationand Selective Repair for Long-Term Conversational Agents",
+    "url": "https://arxiv.org/abs/2612.21999",
+    "extracted_text_sha256": "ccaf9c1543d1450ed70c460849bc57f388e4cf5f0c6496696d1a7d97ce26bb5b",
+    "bytes": 101233
+  },
+  {
+    "id": "governance",
+    "title": "SSGM: A Framework and Evaluation Protocol for Governed Memory in Agentic AI Systems",
+    "url": "https://arxiv.org/abs/2612.20681",
+    "extracted_text_sha256": "af8dbb758bf22c4bf8a52875aab33ec81c7ab5183a7abd953c76c4caa6e9f07d",
+    "bytes": 74259
+  },
+  {
+    "id": "temporal",
+    "title": "LangState: Evaluating What Multilingual Agent Memory Keeps After a Correction",
+    "url": "https://arxiv.org/abs/2612.21429",
+    "extracted_text_sha256": "e37077efba37d65ab7e12c73ba89d2a467dd6abb91bb416f0994ac7cc3bea2d5",
+    "bytes": 18109
+  },
+  {
+    "id": "lifecycle",
+    "title": "AS1Bench: Evaluating System-One Decisions Across the Agent Lifecycle",
+    "url": "https://arxiv.org/abs/2612.22634",
+    "extracted_text_sha256": "81cbf79f350fd3e03e3daec30d25ca218d339729fc28984df4eac5c92408eb2f",
+    "bytes": 134218
+  },
+  {
+    "id": "catch",
+    "title": "CATCH: Counterfactual Assessment of Trajectory Context Handling for Long-Horizon Agents",
+    "url": "https://arxiv.org/abs/2612.15367",
+    "extracted_text_sha256": "699717c38bac6caa1025a1393ac546e9d7e7ed11b63e99458f512fb6bd01c178",
+    "bytes": 69606
+  },
+  {
+    "id": "mgtm",
+    "title": "Multi-Granular Tree Memory: Preserving Temporal Locality for Long-Term Conversational Agents",
+    "url": "https://arxiv.org/abs/2612.14626",
+    "extracted_text_sha256": "41973709428911cb3029ccdd90727750660a01bf037d30b675f7ef6c2084cdcc",
+    "bytes": 66634
+  },
+  {
+    "id": "tau-bench",
+    "title": "$τ$-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains",
+    "url": "https://arxiv.org/abs/2406.12045",
+    "extracted_text_sha256": "c7c699456907d7ed88174ed524d25e2d8b11b1cad48e70c29e3eb1182be41675",
+    "bytes": 159390
+  }
+]

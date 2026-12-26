@@ -5,6 +5,7 @@ from .async_agent import AsyncAgent, AsyncModelAdapter
 from .context import (
     ApproximateTokenEstimator,
     ContextBudget,
+    ContextBudgetError,
     ContextManager,
     ContextSelection,
     ExtractiveSummarizer,
@@ -40,6 +41,7 @@ from .long_term_memory import (
     InMemoryLongTermMemoryStore,
     LongTermMemoryStore,
     MemoryRecord,
+    MemoryRevisionConflictError,
     SQLiteLongTermMemoryStore,
 )
 from .models import Message, ModelResponse, ToolCall, ToolError, ToolResult
@@ -55,6 +57,7 @@ __all__ = [
     "ApproximateTokenEstimator",
     "ConversationStore",
     "ContextBudget",
+    "ContextBudgetError",
     "ContextManager",
     "ContextSelection",
     "ConversationConflictError",
@@ -70,6 +73,7 @@ __all__ = [
     "Message",
     "LongTermMemoryStore",
     "MemoryRecord",
+    "MemoryRevisionConflictError",
     "ModelResponse",
     "RequestJournal",
     "RunBudget",

@@ -1,0 +1,488 @@
+{
+  "status": "budget_limited",
+  "generated_at_utc": "2026-12-15T15:11:56.433741+00:00",
+  "bootstrap_samples": 2000,
+  "manifest": {
+    "schema_version": 1,
+    "benchmark": "agent-loop-lab synthetic context evaluation",
+    "reproduces_published_benchmark": false,
+    "seed": 20261218,
+    "case_count": 96,
+    "task_count": 1152,
+    "repeats": 3,
+    "strategies": [
+      "full",
+      "recent",
+      "query_evidence",
+      "no_context"
+    ],
+    "input_budget": 1000,
+    "distractor_count": 2048,
+    "case_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      63,
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      86,
+      87,
+      88,
+      89,
+      90,
+      91,
+      92,
+      93,
+      94,
+      95
+    ],
+    "oracle_file": "oracles.jsonl",
+    "tasks_file": "tasks.jsonl",
+    "runner_manifest_file": "runner-manifest.json",
+    "artifact_sha256": {
+      "tasks.jsonl": "8c978462dc72c7bfae3d670295d6c49bee9c27c035a376d7d0d37bd6ba56b235",
+      "oracles.jsonl": "d0283baf59d1e782a7a035b0243852622bf330682f24afd5403356db32e68e0f",
+      "runner-manifest.json": "e1af419c3cbcb3560f35cbae434fbe9e11fcaa10d50cafdcae7b449d10573f31"
+    }
+  },
+  "checkpoint_sources": [
+    {
+      "path": "artifacts/research-extra-long-v2/results.jsonl",
+      "sha256": "43dbbdacdd38a3a8300a2830796e970a9f099768e741b3b64939cca53b03dd0a",
+      "selected_events": 291
+    },
+    {
+      "path": "artifacts/research-extra-long-v3/additional-results.jsonl",
+      "sha256": "8aa208d39cb4b3ce71022c536e6f38603b10345cf3767e7b7e1caa1b256da036",
+      "selected_events": 247
+    },
+    {
+      "path": "artifacts/research-extra-long-v3/continuation-1-results.jsonl",
+      "sha256": "b1f9cb3cb26e5eb429e6c2072e70ddac0ec39f158f9fc1a1efc34a60ba0dd170",
+      "selected_events": 67
+    },
+    {
+      "path": "artifacts/research-unified-continuation-10.jsonl",
+      "sha256": "351ceef5b5eea4953f5566c04aa036bce1d35dd80d945bebaadbeff070ff9705",
+      "selected_events": 3
+    },
+    {
+      "path": "artifacts/research-unified-continuation-2.jsonl",
+      "sha256": "b9932a1f088cd4a745c46b92f120988283aa4e2040ea60ca49c4430ab92d989b",
+      "selected_events": 623
+    },
+    {
+      "path": "artifacts/research-unified-continuation-3.jsonl",
+      "sha256": "25e0a9ef466da950535c5ae5c0b0ccc768b0341826e8e6196e0271d88ce71b5a",
+      "selected_events": 217
+    },
+    {
+      "path": "artifacts/research-unified-continuation-4.jsonl",
+      "sha256": "e180c391cc4c413fb4244d52fb01b3821a42e99465c51960abafb5ff781a8256",
+      "selected_events": 267
+    },
+    {
+      "path": "artifacts/research-unified-continuation-5.jsonl",
+      "sha256": "e3c2d1b8ae38cb06f39214b023e30a9c08b563fad9789e8034c992f0ccbd3b39",
+      "selected_events": 7
+    },
+    {
+      "path": "artifacts/research-unified-continuation-6.jsonl",
+      "sha256": "f1a4ae7d56158f4173df545f92ee14c5ce3b7d2adbfe789440ba4c7654be5285",
+      "selected_events": 187
+    },
+    {
+      "path": "artifacts/research-unified-continuation-7.jsonl",
+      "sha256": "01bd948bcbc036802149cab2706d7e00aa33ef8a24ac4c40eef4dd366ad6c824",
+      "selected_events": 379
+    },
+    {
+      "path": "artifacts/research-unified-continuation-8.jsonl",
+      "sha256": "265f4d05e7ca0e5616bf1c34357e0e540d37157384b6c922e8d4d49325ce1bdd",
+      "selected_events": 21
+    },
+    {
+      "path": "artifacts/research-unified-continuation-9.jsonl",
+      "sha256": "d932152e823d6eeab2e49acf5aadf79c586efea250a3b229fd07759f1cd12582",
+      "selected_events": 3
+    }
+  ],
+  "summary": {
+    "planned_count": 1152,
+    "observed_count": 1150,
+    "unobserved_count": 2,
+    "complete_paired_cases": 95,
+    "complete_case_ids": [
+      "correction-20261218-0002-d2048",
+      "correction-20261218-0006-d2048",
+      "correction-20261218-0010-d2048",
+      "correction-20261218-0014-d2048",
+      "correction-20261218-0018-d2048",
+      "correction-20261218-0022-d2048",
+      "correction-20261218-0026-d2048",
+      "correction-20261218-0030-d2048",
+      "correction-20261218-0034-d2048",
+      "correction-20261218-0038-d2048",
+      "correction-20261218-0042-d2048",
+      "correction-20261218-0046-d2048",
+      "correction-20261218-0050-d2048",
+      "correction-20261218-0054-d2048",
+      "correction-20261218-0058-d2048",
+      "correction-20261218-0062-d2048",
+      "correction-20261218-0066-d2048",
+      "correction-20261218-0070-d2048",
+      "correction-20261218-0074-d2048",
+      "correction-20261218-0078-d2048",
+      "correction-20261218-0082-d2048",
+      "correction-20261218-0086-d2048",
+      "correction-20261218-0090-d2048",
+      "correction-20261218-0094-d2048",
+      "lookup-20261218-0000-d2048",
+      "lookup-20261218-0004-d2048",
+      "lookup-20261218-0008-d2048",
+      "lookup-20261218-0012-d2048",
+      "lookup-20261218-0016-d2048",
+      "lookup-20261218-0020-d2048",
+      "lookup-20261218-0024-d2048",
+      "lookup-20261218-0028-d2048",
+      "lookup-20261218-0032-d2048",
+      "lookup-20261218-0036-d2048",
+      "lookup-20261218-0040-d2048",
+      "lookup-20261218-0044-d2048",
+      "lookup-20261218-0048-d2048",
+      "lookup-20261218-0052-d2048",
+      "lookup-20261218-0056-d2048",
+      "lookup-20261218-0060-d2048",
+      "lookup-20261218-0064-d2048",
+      "lookup-20261218-0068-d2048",
+      "lookup-20261218-0072-d2048",
+      "lookup-20261218-0076-d2048",
+      "lookup-20261218-0080-d2048",
+      "lookup-20261218-0084-d2048",
+      "lookup-20261218-0088-d2048",
+      "lookup-20261218-0092-d2048",
+      "multi_fact-20261218-0001-d2048",
+      "multi_fact-20261218-0005-d2048",
+      "multi_fact-20261218-0009-d2048",
+      "multi_fact-20261218-0013-d2048",
+      "multi_fact-20261218-0017-d2048",
+      "multi_fact-20261218-0021-d2048",
+      "multi_fact-20261218-0025-d2048",
+      "multi_fact-20261218-0029-d2048",
+      "multi_fact-20261218-0033-d2048",
+      "multi_fact-20261218-0037-d2048",
+      "multi_fact-20261218-0041-d2048",
+      "multi_fact-20261218-0045-d2048",
+      "multi_fact-20261218-0049-d2048",
+      "multi_fact-20261218-0053-d2048",
+      "multi_fact-20261218-0057-d2048",
+      "multi_fact-20261218-0061-d2048",
+      "multi_fact-20261218-0065-d2048",
+      "multi_fact-20261218-0069-d2048",
+      "multi_fact-20261218-0073-d2048",
+      "multi_fact-20261218-0077-d2048",
+      "multi_fact-20261218-0081-d2048",
+      "multi_fact-20261218-0085-d2048",
+      "multi_fact-20261218-0089-d2048",
+      "multi_fact-20261218-0093-d2048",
+      "structured_record-20261218-0003-d2048",
+      "structured_record-20261218-0007-d2048",
+      "structured_record-20261218-0011-d2048",
+      "structured_record-20261218-0015-d2048",
+      "structured_record-20261218-0019-d2048",
+      "structured_record-20261218-0023-d2048",
+      "structured_record-20261218-0027-d2048",
+      "structured_record-20261218-0031-d2048",
+      "structured_record-20261218-0035-d2048",
+      "structured_record-20261218-0039-d2048",
+      "structured_record-20261218-0043-d2048",
+      "structured_record-20261218-0047-d2048",
+      "structured_record-20261218-0051-d2048",
+      "structured_record-20261218-0055-d2048",
+      "structured_record-20261218-0059-d2048",
+      "structured_record-20261218-0063-d2048",
+      "structured_record-20261218-0067-d2048",
+      "structured_record-20261218-0071-d2048",
+      "structured_record-20261218-0075-d2048",
+      "structured_record-20261218-0079-d2048",
+      "structured_record-20261218-0083-d2048",
+      "structured_record-20261218-0087-d2048",
+      "structured_record-20261218-0091-d2048"
+    ],
+    "incomplete_cases": 1,
+    "strategies": {
+      "full": {
+        "observed": 286,
+        "passed": 273,
+        "success_rate": 0.9545454545454546,
+        "family_macro": 0.9537698412698412,
+        "by_family": {
+          "correction": {
+            "observed": 72,
+            "success_rate": 0.9722222222222222
+          },
+          "lookup": {
+            "observed": 72,
+            "success_rate": 1.0
+          },
+          "multi_fact": {
+            "observed": 72,
+            "success_rate": 1.0
+          },
+          "structured_record": {
+            "observed": 70,
+            "success_rate": 0.8428571428571429
+          }
+        },
+        "complete_case_success_rate": 0.9543859649122808,
+        "complete_case_ci95": [
+          0.9157894736842105,
+          0.9859649122807018
+        ],
+        "pass_k": {
+          "1": 0.9543859649122808,
+          "3": 0.9157894736842105
+        },
+        "mean_field_accuracy": 0.9632867132867133,
+        "mean_evidence_retention": 1.0,
+        "stale_answers": 0,
+        "transport_failures": 5
+      },
+      "recent": {
+        "observed": 288,
+        "passed": 54,
+        "success_rate": 0.1875,
+        "family_macro": 0.1875,
+        "by_family": {
+          "correction": {
+            "observed": 72,
+            "success_rate": 0.25
+          },
+          "lookup": {
+            "observed": 72,
+            "success_rate": 0.25
+          },
+          "multi_fact": {
+            "observed": 72,
+            "success_rate": 0.25
+          },
+          "structured_record": {
+            "observed": 72,
+            "success_rate": 0.0
+          }
+        },
+        "complete_case_success_rate": 0.18947368421052632,
+        "complete_case_ci95": [
+          0.11578947368421053,
+          0.2631578947368421
+        ],
+        "pass_k": {
+          "1": 0.18947368421052632,
+          "3": 0.18947368421052632
+        },
+        "mean_field_accuracy": 0.1875,
+        "mean_evidence_retention": 0.1875,
+        "stale_answers": 0,
+        "transport_failures": 1
+      },
+      "query_evidence": {
+        "observed": 288,
+        "passed": 275,
+        "success_rate": 0.9548611111111112,
+        "family_macro": 0.9548611111111112,
+        "by_family": {
+          "correction": {
+            "observed": 72,
+            "success_rate": 0.9861111111111112
+          },
+          "lookup": {
+            "observed": 72,
+            "success_rate": 1.0
+          },
+          "multi_fact": {
+            "observed": 72,
+            "success_rate": 1.0
+          },
+          "structured_record": {
+            "observed": 72,
+            "success_rate": 0.8333333333333334
+          }
+        },
+        "complete_case_success_rate": 0.9649122807017544,
+        "complete_case_ci95": [
+          0.9438596491228071,
+          0.9859649122807018
+        ],
+        "pass_k": {
+          "1": 0.9649122807017544,
+          "3": 0.9052631578947369
+        },
+        "mean_field_accuracy": 0.9548611111111112,
+        "mean_evidence_retention": 1.0,
+        "stale_answers": 0,
+        "transport_failures": 10
+      },
+      "no_context": {
+        "observed": 288,
+        "passed": 0,
+        "success_rate": 0.0,
+        "family_macro": 0.0,
+        "by_family": {
+          "correction": {
+            "observed": 72,
+            "success_rate": 0.0
+          },
+          "lookup": {
+            "observed": 72,
+            "success_rate": 0.0
+          },
+          "multi_fact": {
+            "observed": 72,
+            "success_rate": 0.0
+          },
+          "structured_record": {
+            "observed": 72,
+            "success_rate": 0.0
+          }
+        },
+        "complete_case_success_rate": 0.0,
+        "complete_case_ci95": [
+          0.0,
+          0.0
+        ],
+        "pass_k": {
+          "1": 0.0,
+          "3": 0.0
+        },
+        "mean_field_accuracy": 0.0,
+        "mean_evidence_retention": 0.0,
+        "stale_answers": 0,
+        "transport_failures": 2
+      }
+    },
+    "paired_differences": {
+      "full_minus_recent": {
+        "mean": 0.7649122807017544,
+        "ci95": [
+          0.6807017543859649,
+          0.8456140350877193
+        ]
+      },
+      "query_evidence_minus_recent": {
+        "mean": 0.7754385964912281,
+        "ci95": [
+          0.6947368421052632,
+          0.8526315789473684
+        ]
+      },
+      "no_context_minus_recent": {
+        "mean": -0.18947368421052632,
+        "ci95": [
+          -0.2736842105263158,
+          -0.11578947368421053
+        ]
+      }
+    },
+    "benchmark": "agent-loop-lab synthetic context evaluation",
+    "reproduces_published_benchmark": false,
+    "seed": 20261218,
+    "checkpoint_diagnostics": {
+      "attempt_policy": "first dispatched attempt per task; retries never replace it",
+      "planned_tasks": 1152,
+      "dispatched_tasks": 1150,
+      "undispatched_tasks": 2,
+      "attempts": 1150,
+      "additional_attempts": 0,
+      "unfinished_attempts": 0,
+      "failed_or_unknown_attempts": 18,
+      "reported_usage_all_attempts": {
+        "prompt_tokens": 25060439,
+        "completion_tokens": 186732,
+        "total_tokens": 25247171,
+        "reasoning_tokens": 161672
+      },
+      "attempts_missing_total_usage": 8,
+      "ignored_unplanned_task_ids": []
+    }
+  }
+}

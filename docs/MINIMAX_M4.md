@@ -13,7 +13,7 @@ V0.11 验证的问题是：保留现有 agent loop、工具校验、执行预算
 
 ```powershell
 python -m pip install -e ".[api,dev]"
-$env:OPENAI_BASE_URL = "http://10.219.177.125:18080/v1"
+$env:OPENAI_BASE_URL = "http://192.168.0.202:18080/v1"
 $env:OPENAI_MODEL = "MiniMax-M4"
 $env:AGENT_MODEL_API = "chat_completions"
 # PowerShell 7；输入内容不显示，也不会作为命令写入历史。

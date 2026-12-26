@@ -1,0 +1,77 @@
+{
+  "planned_count": 8,
+  "observed_count": 8,
+  "unobserved_count": 0,
+  "complete_paired_cases": 8,
+  "complete_case_ids": [
+    "correction-20261215-0010",
+    "correction-20261215-0050",
+    "lookup-20261215-0000",
+    "lookup-20261215-0028",
+    "multi_fact-20261215-0005",
+    "multi_fact-20261215-0033",
+    "structured_record-20261215-0015",
+    "structured_record-20261215-0071"
+  ],
+  "incomplete_cases": 0,
+  "strategies": {
+    "query_evidence": {
+      "observed": 8,
+      "passed": 8,
+      "success_rate": 1.0,
+      "family_macro": 1.0,
+      "by_family": {
+        "correction": {
+          "observed": 2,
+          "success_rate": 1.0
+        },
+        "lookup": {
+          "observed": 2,
+          "success_rate": 1.0
+        },
+        "multi_fact": {
+          "observed": 2,
+          "success_rate": 1.0
+        },
+        "structured_record": {
+          "observed": 2,
+          "success_rate": 1.0
+        }
+      },
+      "complete_case_success_rate": 1.0,
+      "complete_case_ci95": [
+        1.0,
+        1.0
+      ],
+      "pass_k": {
+        "1": 1.0
+      },
+      "mean_field_accuracy": 1.0,
+      "mean_evidence_retention": 1.0,
+      "stale_answers": 0,
+      "transport_failures": 0
+    }
+  },
+  "paired_differences": {},
+  "benchmark": "agent-loop-lab synthetic context evaluation",
+  "reproduces_published_benchmark": false,
+  "seed": 20261215,
+  "checkpoint_diagnostics": {
+    "attempt_policy": "first dispatched attempt per task; retries never replace it",
+    "planned_tasks": 8,
+    "dispatched_tasks": 8,
+    "undispatched_tasks": 0,
+    "attempts": 8,
+    "additional_attempts": 0,
+    "unfinished_attempts": 0,
+    "failed_or_unknown_attempts": 0,
+    "reported_usage_all_attempts": {
+      "prompt_tokens": 14950,
+      "completion_tokens": 1015,
+      "total_tokens": 15965,
+      "reasoning_tokens": 759
+    },
+    "attempts_missing_total_usage": 0,
+    "ignored_unplanned_task_ids": []
+  }
+}
